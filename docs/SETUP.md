@@ -22,7 +22,7 @@
          ```
       - **Остальное**
          ```
-         $ sudo apt install git gdb cmake ninja-build clang-format clang-tidy libtbb-dev
+         $ sudo apt install git gdb cmake ninja-build clang-format clang-tidy libtbb-dev libclang-18-dev libgoogle-glog-dev
          ```
    * **Windows**: установите [WSL](https://learn.microsoft.com/en-us/windows/wsl/install) и следуйте инструкции для Ubuntu.
 
