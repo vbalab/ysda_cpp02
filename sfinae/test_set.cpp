@@ -188,16 +188,16 @@ TEST_CASE("Simple") {
     REQUIRE(s.Erase(2));
 }
 
-TEST_CASE("Hashable") {
+TEST_CASE("Hashset") {
     TestCase<FirstHashable>();
     TestCase<SecondHashable>();
-    TestCase<ThirdHashable>();
     LongTest<std::unordered_set<FirstHashable>, FirstHashable>();
 }
 
-TEST_CASE("Comparable") {
+TEST_CASE("Set") {
     TestCase<FirstComparable>();
     TestCase<SecondComparable>();
+    TestCase<ThirdHashable>();
     LongTest<std::set<FirstComparable>, FirstComparable>();
 }
 
