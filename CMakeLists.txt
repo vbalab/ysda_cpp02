@@ -14,7 +14,7 @@ find_package(PNG)
 find_package(JPEG)
 find_package(FFTW)
 
-set(Clang_DIR "/usr/lib/llvm-18/lib/cmake/clang")
+set(Clang_DIR "/usr/lib/llvm-19/lib/cmake/clang")
 find_package(Clang CONFIG)
 
 include_directories(tools/commons)

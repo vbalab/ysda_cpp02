@@ -9,20 +9,20 @@
 проблем со старыми версиями компиляторов.
 
 ## Установите зависимости
-  Нужны: компилятор gcc (версии минимум 13) или clang (версии минимум 18), cmake и tbb.
+  Нужны: компилятор gcc (версии минимум 13) или clang (версии минимум 19), cmake и tbb.
   Опционально: gdb - отладчик, ninja - альтернатива make, clang-format и clang-tidy - утилиты для проверки на соответствие кода стайлгайду.
    * **Ubuntu**:
       - **g++-13**
          ```bash
          $ sudo apt install g++-13
          ```
-      - **clang++-18**
+      - **clang++-19**
          ```bash
-         $ sudo apt install clang-18
+         $ sudo apt install clang-19
          ```
       - **Остальное**
          ```
-         $ sudo apt install git gdb cmake ninja-build clang-format clang-tidy libtbb-dev libclang-18-dev libgoogle-glog-dev
+         $ sudo apt install git gdb cmake ninja-build clang-format-19 clang-tidy-19 libtbb-dev libclang-19-dev libgoogle-glog-dev
          ```
    * **Windows**: установите [WSL](https://learn.microsoft.com/en-us/windows/wsl/install) и следуйте инструкции для Ubuntu.
 
