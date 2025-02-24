@@ -4,36 +4,34 @@
 #include <iterator>
 #include <type_traits>
 
-template <class Iterator, class Category>
+template <class It, class Category>
 struct IsIteratorCategory {
     constexpr static bool kValue =
-        std::is_base_of<Category,
-                        typename std::iterator_traits<Iterator>::iterator_category>::value;
+        std::is_base_of<Category, typename std::iterator_traits<It>::iterator_category>::value;
 };
 
-template <class Iterator>
-using IsRandomAccessIterator = IsIteratorCategory<Iterator, std::random_access_iterator_tag>;
+template <class It>
+using IsRandomAccessIterator = IsIteratorCategory<It, std::random_access_iterator_tag>;
 
-template <class Iterator>
-using IsBidirectionalIterator = IsIteratorCategory<Iterator, std::bidirectional_iterator_tag>;
+template <class It>
+using IsBidirectionalIterator = IsIteratorCategory<It, std::bidirectional_iterator_tag>;
 
-template <class Iterator>
-using IsInputIterator = IsIteratorCategory<Iterator, std::input_iterator_tag>;
+template <class It>
+using IsInputIterator = IsIteratorCategory<It, std::input_iterator_tag>;
 
-template <class Iterator>
-using IsOutputIterator = IsIteratorCategory<Iterator, std::output_iterator_tag>;
+template <class It>
+using IsOutputIterator = IsIteratorCategory<It, std::output_iterator_tag>;
 
-template <class Iterator>
-// resolves by the compiler to `void` when the condition is met.
-constexpr typename std::enable_if_t<IsRandomAccessIterator<Iterator>::kValue> Advance(
-    Iterator& iterator, ptrdiff_t n) {
+template <class It>
+constexpr typename std::enable_if_t<IsRandomAccessIterator<It>::kValue> Advance(It& iterator,
+                                                                                ptrdiff_t n) {
     iterator += n;
 }
 
-template <class Iterator>
-constexpr typename std::enable_if_t<!IsRandomAccessIterator<Iterator>::kValue &&
-                                    IsBidirectionalIterator<Iterator>::kValue>
-Advance(Iterator& iterator, ptrdiff_t n) {
+template <class It>
+constexpr typename std::enable_if_t<!IsRandomAccessIterator<It>::kValue &&
+                                    IsBidirectionalIterator<It>::kValue>
+Advance(It& iterator, ptrdiff_t n) {
     if (n > 0) {
         while (n-- > 0) {
             ++iterator;
@@ -45,18 +43,16 @@ Advance(Iterator& iterator, ptrdiff_t n) {
     }
 }
 
-template <class Iterator>
-constexpr typename std::enable_if_t<!IsBidirectionalIterator<Iterator>::kValue &&
-                                    IsInputIterator<Iterator>::kValue>
-Advance(Iterator& iterator, ptrdiff_t n) {
+template <class It>
+constexpr
+    typename std::enable_if_t<!IsBidirectionalIterator<It>::kValue && IsInputIterator<It>::kValue>
+    Advance(It& iterator, ptrdiff_t n) {
     while (n--) {
         ++iterator;
     }
 }
 
-template <class Iterator, class T>
-constexpr typename std::enable_if_t<!IsInputIterator<Iterator>::kValue &&
-                                    IsOutputIterator<Iterator>::kValue>
-Advance(Iterator& it, T value) {
+template <class It, class T>
+constexpr typename std::enable_if_t<IsOutputIterator<It>::kValue> Advance(It& it, T value) {
     *it++ = value;
 }
