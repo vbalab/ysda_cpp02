@@ -16,11 +16,13 @@ void Send(auto* channel, uint32_t threads_count) {
             channel->Send(i);
         }
     };
+
     std::vector<std::jthread> threads;
     for (auto i : std::views::iota(0u, threads_count)) {
         threads.emplace_back(send_func, i);
     }
     threads.clear();
+
     channel->Close();
 }
 
@@ -32,11 +34,13 @@ int64_t CalcSum(auto* channel, uint32_t senders_count, uint32_t readers_count) {
             sum.fetch_add(*value, std::memory_order::relaxed);
         }
     };
+
     std::vector<std::jthread> threads;
     threads.emplace_back(Send<ChannelType>, channel, senders_count);
     for (auto i = 0u; i < readers_count; ++i) {
         threads.emplace_back(read_func);
     }
     threads.clear();
-    return sum;
+
+    return sum.load();
 }
