@@ -19,10 +19,9 @@ template <int N, int L, int R>
 struct BinSearch {
     static const int kM = L + (R - L) / 2;
 
-    static const int kValue =
-        Conditional<L == R, Wrap<L>,
-                    typename Conditional<kM * kM >= N, BinSearch<N, L, kM>,
-                                         BinSearch<N, kM + 1, R> >::Type>::Type::kValue;
+    static const int kValue = Conditional < L == R, Wrap<L>,
+                     typename Conditional<kM * kM >= N, BinSearch<N, L, kM>,
+                                          BinSearch<N, kM + 1, R> >::Type > ::Type::kValue;
 };
 
 template <int N>
