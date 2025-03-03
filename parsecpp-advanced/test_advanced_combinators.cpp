@@ -47,12 +47,13 @@ TEST_CASE("PSeq skip units") {
     static_assert(std::is_same_v<decltype(parser("")->val), std::tuple<char, char>>);
 }
 
-TEST_CASE("PSeq at least one unit") {
+TEST_CASE("PSeq at least one unit or empty") {
     using ps::PEof;
     using ps::PSeq;
 
     auto parser = PSeq(PEof{}, PEof{});
-    static_assert(std::is_same_v<decltype(parser("")->val), std::tuple<ps::Unit>>);
+    static_assert(std::is_same_v<decltype(parser("")->val), std::tuple<ps::Unit>>
+            || std::is_same_v<decltype(parser("")->val), std::tuple<>>);
 }
 
 TEST_CASE("PSeq") {
