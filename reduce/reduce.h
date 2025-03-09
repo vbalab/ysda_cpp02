@@ -25,9 +25,9 @@ T ReduceHelper(Iterator first, Iterator last, size_t step, F func) {
 
 template <std::random_access_iterator Iterator, class T, class F>
 T Reduce(Iterator first, Iterator last, const T& init, F func) {
-    const size_t n_cores = std::max(std::thread::hardware_concurrency(), 2U);
+    constexpr size_t kNCores = 8;
     const size_t len = std::distance(first, last);
-    const size_t step = std::min(n_cores, len);
+    const size_t step = std::min(kNCores, len);
 
     std::vector<std::jthread> threads(step);
     std::vector<T> results(step);
