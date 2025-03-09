@@ -30,7 +30,7 @@
 template <std::random_access_iterator Iterator, class T, class F>
 T Reduce(Iterator first, Iterator last, const T& init, F func) {
     const size_t len = std::distance(first, last);
-    size_t n_cores = std::max(std::thread::hardware_concurrency(), 6U);
+    size_t n_cores = std::max(std::thread::hardware_concurrency(), 8U);
     n_cores = std::min(n_cores, len);
 
     std::vector<T> results(n_cores);
