@@ -25,7 +25,7 @@ T ReduceHelper(Iterator first, Iterator last, size_t step, F func) {
 
 template <std::random_access_iterator Iterator, class T, class F>
 T Reduce(Iterator first, Iterator last, const T& init, F func) {
-    constexpr size_t kNCores = 10;
+    constexpr size_t kNCores = 6;
     const size_t len = std::distance(first, last);
     const size_t step = std::min(kNCores, len);
 
