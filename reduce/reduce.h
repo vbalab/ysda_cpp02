@@ -10,33 +10,49 @@
 //     return std::reduce(first, last, init, func);
 // }
 
-template <class T, std::random_access_iterator Iterator, class F>
-T ReduceHelper(Iterator first, Iterator last, size_t step, F func) {
-    T result = *first;
-    Iterator mid = first + step;
+// template <class T, std::random_access_iterator Iterator, class F>
+// T ReduceHelper(Iterator first, Iterator last, size_t step, F func) {
+//     T result = *first;
+//     Iterator mid = first + step;
 
-    while (mid < last) {
-        result = func(result, *mid);
-        mid += step;
-    }
+//     while (mid < last) {
+//         result = func(result, *mid);
+//         mid += step;
+//     }
 
-    return result;
-}
+//     return result;
+// }
+
+// auto worker = [&](size_t ind) {
+//     results[ind] = ReduceHelper<T>(first + ind, last, step, func);
+// };
 
 template <std::random_access_iterator Iterator, class T, class F>
 T Reduce(Iterator first, Iterator last, const T& init, F func) {
-    const size_t n_cores = std::max(std::thread::hardware_concurrency(), 6U);
     const size_t len = std::distance(first, last);
-    const size_t step = std::min(n_cores, len);
+    size_t n_cores = std::max(std::thread::hardware_concurrency(), 6U);
+    n_cores = std::min(n_cores, len);
 
-    std::vector<T> results(step);
+    std::vector<T> results(n_cores);
 
-    auto worker = [&](size_t ind) {
-        results[ind] = ReduceHelper<T>(first + ind, last, step, func);
+    const std::size_t chunk_size = len / n_cores;
+
+    auto worker = [&](std::size_t ind) {
+        Iterator start = first + ind * chunk_size;
+        Iterator end = (ind == n_cores - 1) ? last : start + chunk_size;
+
+        T result = *start;
+        ++start;
+        while (start < end) {
+            result = func(result, *start);
+            ++start;
+        }
+
+        results[ind] = result;
     };
 
-    std::vector<std::jthread> threads(step);
-    for (size_t i = 0; i < step; ++i) {
+    std::vector<std::jthread> threads(n_cores);
+    for (size_t i = 0; i < n_cores; ++i) {
         threads[i] = std::jthread(worker, i);
     }
 
