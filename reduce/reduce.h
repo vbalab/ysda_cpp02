@@ -42,13 +42,13 @@ T Reduce(Iterator first, Iterator last, const T& init, F func) {
         Iterator end = (ind == n_cores - 1) ? last : start + chunk_size;
 
         T result = *start;
-        ++start;
-        while (start < end) {
-            result = func(result, *start);
-            ++start;
-        }
+        // ++start;
+        // while (start < end) {
+        //     result = func(result, *start);
+        //     ++start;
+        // }
 
-        results[ind] = result;
+        results[ind] = std::reduce(++start, end, result, func);
     };
 
     std::vector<std::jthread> threads(n_cores);
