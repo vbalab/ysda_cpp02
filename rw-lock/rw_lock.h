@@ -1,12 +1,16 @@
 #pragma once
 
 #include <mutex>
+#include <atomic>
 
 class RWLock {
 public:
     template <typename F>
     void Read(F func) {
         read_.lock();
+        if (exception_.load() == 1) {
+            global_.lock();
+        }
         if (++blocked_readers_ == 1) {
             global_.lock();
         }
@@ -15,7 +19,9 @@ public:
         try {
             func();
         } catch (...) {
+            exception_.fetch_add(1);
             EndRead();
+            exception_.fetch_sub(1);
             throw;
         }
 
@@ -41,4 +47,5 @@ private:
     std::mutex read_;
     std::mutex global_;
     int32_t blocked_readers_ = 0;
+    std::atomic_int32_t exception_ = 0;
 };
