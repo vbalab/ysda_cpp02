@@ -30,29 +30,31 @@ TEST_CASE("Increment") {
     std::vector<int> w_counters(kNumThreadsInGroup);
 
     auto total = 0;
-    std::atomic_ref total_a{total};
-    std::vector<std::jthread> threads;
-    for (auto i = 0; i < kNumThreadsInGroup; ++i) {
-        threads.emplace_back([&, i] {
-            auto start = kNow();
-            while (ElapsedTime(start) < kTimeLimit) {
-                rw_lock.Read([&total_a, &c = r_counters[i]] {
-                    ++c;
-                    total_a.fetch_add(1);
-                });
-            }
-        });
-        threads.emplace_back([&, i] {
-            auto start = kNow();
-            while (ElapsedTime(start) < kTimeLimit) {
-                rw_lock.Write([&total, &c = w_counters[i]] {
-                    ++c;
-                    ++total;
-                });
-            }
-        });
+    {
+        std::atomic_ref total_a{total};
+        std::vector<std::jthread> threads;
+        for (auto i = 0; i < kNumThreadsInGroup; ++i) {
+            threads.emplace_back([&, i] {
+                auto start = kNow();
+                while (ElapsedTime(start) < kTimeLimit) {
+                    rw_lock.Read([&total_a, &c = r_counters[i]] {
+                        ++c;
+                        total_a.fetch_add(1);
+                    });
+                }
+            });
+            threads.emplace_back([&, i] {
+                auto start = kNow();
+                while (ElapsedTime(start) < kTimeLimit) {
+                    rw_lock.Write([&total_a, &c = w_counters[i]] {
+                        ++c;
+                        total_a.fetch_add(1);
+                    });
+                }
+            });
+        }
+        threads.clear();
     }
-    threads.clear();
 
     REQUIRE(std::ranges::min(r_counters) > 1'000);
     REQUIRE(std::ranges::min(w_counters) > 200);

@@ -12,6 +12,11 @@ void RunTest(int senders_count, int receivers_count) {
     UnbufferedChannel<int> channel;
     std::atomic counter = 0;
     auto was_closed = false;
+    std::mutex m;
+    auto is_closed = [&] {
+        std::lock_guard lock(m);
+        return was_closed;
+    };
 
     std::vector<std::vector<int>> send_values(senders_count);
     for (auto& values : send_values) {
@@ -22,7 +27,7 @@ void RunTest(int senders_count, int receivers_count) {
                     channel.Send(value);
                     values.push_back(value);
                 } catch (const std::runtime_error&) {
-                    CHECK_MT(was_closed);
+                    CHECK_MT(is_closed());
                     break;
                 }
             }
@@ -35,13 +40,15 @@ void RunTest(int senders_count, int receivers_count) {
             while (auto value = channel.Recv()) {
                 values.push_back(*value);
             }
-            CHECK_MT(was_closed);
+            CHECK_MT(is_closed());
         });
     }
 
     std::this_thread::sleep_for(std::chrono::milliseconds{200});
-    was_closed = true;
+    m.lock();
     channel.Close();
+    was_closed = true;
+    m.unlock();
     threads.clear();
 
     CheckValues(send_values, recv_values);

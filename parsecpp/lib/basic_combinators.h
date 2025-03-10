@@ -4,43 +4,43 @@
 #include "integral_constant.h"
 
 namespace ps {
-    template <CParser Parser>
-    struct PSkip {
-        PSkip() = default;
+template <CParser Parser>
+struct PSkip {
+    PSkip() = default;
 
-        explicit constexpr PSkip(Parser) {}
-        static constexpr auto operator()(Input in) noexcept;
-    };
+    explicit constexpr PSkip(Parser) {}
+    static constexpr auto operator()(Input in) noexcept;
+};
 
-    template <CParser Parser, size_t Min, size_t Max>
-    struct PMany {
-        static_assert(Min <= Max);
+template <CParser Parser, size_t Min, size_t Max>
+struct PMany {
+    static_assert(Min <= Max);
 
-        PMany() = default;
+    PMany() = default;
 
-        constexpr PMany(Parser, SSizet<Min>, SSizet<Max>) { }
+    constexpr PMany(Parser, SSizet<Min>, SSizet<Max>) { }
 
-        static constexpr auto operator()(Input in) noexcept;
-    };
+    static constexpr auto operator()(Input in) noexcept;
+};
 
-    template <CParser Parser>
-    struct PMaybe {
+template <CParser Parser>
+struct PMaybe {
 
-        PMaybe() = default;
+    PMaybe() = default;
 
-        explicit constexpr PMaybe(Parser) {}
+    explicit constexpr PMaybe(Parser) {}
 
-        static constexpr auto operator()(Input in) noexcept;
-    };
+    static constexpr auto operator()(Input in) noexcept;
+};
 
 
-    template <typename Applier, CParser ParserT>
-    struct PApply {
-        PApply() = default;
+template <typename Applier, CParser ParserT>
+struct PApply {
+    PApply() = default;
 
-        constexpr PApply(Applier, ParserT) { };
+    constexpr PApply(Applier, ParserT) { };
 
-        static constexpr auto operator()(Input in) noexcept;
-    };
+    static constexpr auto operator()(Input in) noexcept;
+};
 
 }

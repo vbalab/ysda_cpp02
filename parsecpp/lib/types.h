@@ -7,24 +7,24 @@
 
 namespace ps {
 
-    struct Unit {};
+struct Unit {};
 
-    struct ParseError {
-        std::string error_message;
-        std::string_view rest;
-    };
+struct ParseError {
+    std::string error_message;
+    std::string_view rest;
+};
 
-    using Input = std::string_view;
+using Input = std::string_view;
 
-    template <typename T>
-    struct Output {
-        T val;
-        Input tail;
-    };
+template <typename T>
+struct Output {
+    T val;
+    Input tail;
+};
 
-    template <typename T>
-    using ParseResult = std::expected<Output<T>, ParseError>;
+template <typename T>
+using ParseResult = std::expected<Output<T>, ParseError>;
 
-    template <typename TParser>
-    concept CParser = std::invocable<TParser, Input>;
+template <typename TParser>
+concept CParser = std::invocable<TParser, Input>;
 }

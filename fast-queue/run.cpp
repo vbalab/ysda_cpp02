@@ -41,15 +41,17 @@ void StressEnqueueDequeue(uint32_t num_producers, uint32_t num_consumers) {
 }
 
 void CorrectnessEnqueueDequeue(uint32_t num_producers, uint32_t num_consumers) {
-    std::vector<std::atomic<int>> enqueued(num_producers);
-    std::vector<std::atomic<int>> dequeued(num_producers);
+    std::vector<int> enqueued(num_producers);
+    std::vector<int> dequeued(num_producers);
     MPMCBoundedQueue<int> queue{64};
 
     TimeRunner prod_runner{1s};
     for (auto i = 0u; i < num_producers; ++i) {
         auto c = std::make_shared<int>(0);
         auto func = [&, i, c] { *c += queue.Enqueue(i); };
-        auto on_exit = [&, i, c] { enqueued[i] = *c; };
+        auto on_exit = [&, i, c] {
+            std::atomic_ref<int>{enqueued[i]}.store(*c, std::memory_order_relaxed);
+        };
         prod_runner.Do(TaskWithExit{std::move(func), std::move(on_exit)});
     }
 
@@ -63,7 +65,7 @@ void CorrectnessEnqueueDequeue(uint32_t num_producers, uint32_t num_consumers) {
         };
         auto on_exit = [&, counters, &c = *counters] {
             for (auto i = 0u; i < num_producers; ++i) {
-                dequeued[i] += c[i];
+                std::atomic_ref<int>{dequeued[i]}.fetch_add(c[i], std::memory_order_relaxed);
             }
         };
         cons_runner.Do(TaskWithExit{std::move(func), std::move(on_exit)});
@@ -74,7 +76,7 @@ void CorrectnessEnqueueDequeue(uint32_t num_producers, uint32_t num_consumers) {
     CHECK(cons_runner.Wait() < 100ns);
     int value;
     while (queue.Dequeue(value)) {
-        ++dequeued[value];
+        std::atomic_ref<int>{dequeued[value]}.fetch_add(1, std::memory_order_relaxed);
     }
     CHECK_THAT(enqueued, Catch::Matchers::Equals(dequeued));
 }

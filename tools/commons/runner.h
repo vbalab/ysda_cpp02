@@ -87,19 +87,18 @@ public:
                 func(std::forward<Args>(args)...);
                 ++num_iterations;
             }
-            ref_.fetch_add(num_iterations, std::memory_order::relaxed);
+            num_iterations_.fetch_add(num_iterations, std::memory_order::relaxed);
         });
     }
 
     std::chrono::steady_clock::duration Wait() {
         threads_.clear();
-        return time_ / std::max(1ul, num_iterations_);
+        return time_ / std::max(1ul, num_iterations_.load());
     }
 
 private:
     const std::chrono::steady_clock::duration time_;
-    size_t num_iterations_ = 0;
-    const std::atomic_ref<size_t> ref_{num_iterations_};
+    std::atomic<size_t> num_iterations_{0};
     std::atomic_flag flag_;
     std::vector<std::jthread> threads_;
 };

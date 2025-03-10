@@ -128,6 +128,18 @@ TEST_CASE("Args") {
     queue.Pop();
 }
 
+TEST_CASE("Equal time") {
+    const auto start = kNow();
+
+    TimerQueue<int> queue;
+    queue.Add(start + 10ms, 0);
+    queue.Add(start + 10ms, 1);
+    queue.Add(start + 20ms, 2);
+
+    REQUIRE(queue.Pop() != 2);
+    REQUIRE(queue.Pop() != 2);
+}
+
 TEST_CASE("Stress") {
     static constexpr auto kNumProducers = 2;
     static constexpr auto kNumConsumers = 10;

@@ -55,7 +55,7 @@ TEST_CASE("NoSpuriousFails") {
     for (auto i = 0; i < kNumThreads; ++i) {
         threads.emplace_back([&] {
             for (auto x : kRange) {
-                counter += queue.Enqueue(x);
+                counter.fetch_add(queue.Enqueue(x), std::memory_order_relaxed);
             }
         });
     }

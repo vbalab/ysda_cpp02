@@ -9,6 +9,11 @@ static void RunTest(size_t senders_count, size_t receivers_count, int buff_size)
 
     std::vector<std::vector<int>> send_values(senders_count);
     auto was_closed = false;
+    std::mutex m;
+    auto is_closed = [&] {
+        std::lock_guard lock(m);
+        return was_closed;
+    };
     for (auto& values : send_values) {
         threads.emplace_back([&] {
             while (true) {
@@ -18,7 +23,7 @@ static void RunTest(size_t senders_count, size_t receivers_count, int buff_size)
                     CHECK_MT(free_slots.fetch_sub(1, std::memory_order::relaxed) >= 0);
                     values.push_back(value);
                 } catch (const std::runtime_error&) {
-                    CHECK_MT(was_closed);
+                    CHECK_MT(is_closed());
                     break;
                 }
             }
@@ -32,7 +37,7 @@ static void RunTest(size_t senders_count, size_t receivers_count, int buff_size)
                 if (auto value = channel.Recv()) {
                     values.push_back(*value);
                 } else {
-                    CHECK_MT(was_closed);
+                    CHECK_MT(is_closed());
                     break;
                 }
             }
@@ -40,8 +45,10 @@ static void RunTest(size_t senders_count, size_t receivers_count, int buff_size)
     }
 
     std::this_thread::sleep_for(std::chrono::milliseconds{300});
-    was_closed = true;
+    m.lock();
     channel.Close();
+    was_closed = true;
+    m.unlock();
     threads.clear();
 
     CheckValues(send_values, recv_values);

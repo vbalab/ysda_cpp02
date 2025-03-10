@@ -28,19 +28,22 @@ void Send(auto* channel, uint32_t threads_count) {
 
 int64_t CalcSum(auto* channel, uint32_t senders_count, uint32_t readers_count) {
     using ChannelType = std::remove_pointer_t<decltype(channel)>;
-    std::atomic sum = 0ll;
-    auto read_func = [&] {
-        while (auto value = channel->Recv()) {
-            sum.fetch_add(*value, std::memory_order::relaxed);
+    int64_t sum = 0;
+    {
+        std::atomic_ref<int64_t> asum(sum);
+        auto read_func = [&] {
+            while (auto value = channel->Recv()) {
+                asum.fetch_add(*value, std::memory_order_relaxed);
+            }
+        };
+
+        std::vector<std::jthread> threads;
+        threads.emplace_back(Send<ChannelType>, channel, senders_count);
+        for (auto i = 0u; i < readers_count; ++i) {
+            threads.emplace_back(read_func);
         }
-    };
-
-    std::vector<std::jthread> threads;
-    threads.emplace_back(Send<ChannelType>, channel, senders_count);
-    for (auto i = 0u; i < readers_count; ++i) {
-        threads.emplace_back(read_func);
+        threads.clear();
     }
-    threads.clear();
 
-    return sum.load();
+    return sum;
 }

@@ -5,25 +5,25 @@
 #include <concepts>
 
 namespace ps {
-    template <size_t N>
-    struct SSizet;
+template <size_t N>
+struct SSizet;
 
 
-    /*
-       auto operator+(...)
-       auto operator-(...)
-       auto operator*(...)
-       auto operator/(...)
+/*
+    auto operator+(...)
+    auto operator-(...)
+    auto operator*(...)
+    auto operator/(...)
 
-       auto operator==(...)
-       auto operator!=(...)
-       auto operator<(...)
-    */
+    auto operator==(...)
+    auto operator!=(...)
+    auto operator<(...)
+*/
 
-    namespace literals {
-        template<char ...C>
-        consteval auto operator ""_const();
+namespace literals {
+template<char ...C>
+consteval auto operator ""_const();
 
-    }
+}
 }
 
