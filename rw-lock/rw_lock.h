@@ -1,27 +1,23 @@
 #pragma once
 
 #include <mutex>
-#include <atomic>
 
 class RWLock {
 public:
     template <typename F>
     void Read(F func) {
-        read_.lock();
-        if (exception_.load() == 1) {
-            global_.lock();
+        {
+            std::lock_guard<std::mutex> lock{read_mutex_};
+
+            if (n_readers_++ == 0) {
+                write_mutex_.lock();
+            }
         }
-        if (++blocked_readers_ == 1) {
-            global_.lock();
-        }
-        read_.unlock();
 
         try {
             func();
         } catch (...) {
-            exception_.fetch_add(1);
             EndRead();
-            exception_.fetch_sub(1);
             throw;
         }
 
@@ -30,22 +26,21 @@ public:
 
     template <typename F>
     void Write(F func) {
-        std::lock_guard lock{global_};
+        std::lock_guard<std::mutex> lock{write_mutex_};
 
         func();
     }
 
 private:
     void EndRead() {
-        std::lock_guard lock{read_};
+        std::lock_guard<std::mutex> lock{read_mutex_};
 
-        if (--blocked_readers_ == 0) {
-            global_.unlock();
+        if (--n_readers_ == 0) {
+            write_mutex_.unlock();
         }
     }
 
-    std::mutex read_;
-    std::mutex global_;
-    int32_t blocked_readers_ = 0;
-    std::atomic_int32_t exception_ = 0;
+    std::mutex read_mutex_;
+    std::mutex write_mutex_;
+    int32_t n_readers_ = 0;
 };
