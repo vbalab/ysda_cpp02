@@ -1,19 +1,20 @@
 #pragma once
 
 #include <mutex>
+#include <atomic>
+#include <condition_variable>
 
 class RWLock {
 public:
     template <typename F>
     void Read(F func) {
-        {
-            std::lock_guard<std::mutex> lock_e{entry_mutex_};
-            std::lock_guard<std::mutex> lock_r{read_mutex_};
+        std::unique_lock<std::mutex> lock(write_mtx_);
 
-            if (n_readers_++ == 0) {
-                write_mutex_.lock();
-            }
+        while (writing_.load()) {
+            cv_.wait(lock);
         }
+        n_readers_.fetch_add(1);
+        lock.unlock();
 
         try {
             func();
@@ -27,23 +28,24 @@ public:
 
     template <typename F>
     void Write(F func) {
-        std::lock_guard<std::mutex> lock_e{entry_mutex_};
-        std::lock_guard<std::mutex> lock_w{write_mutex_};
+        writing_.store(true);
+        std::lock_guard<std::mutex> lock(write_mtx_);
+        while (n_readers_.load() > 0) {
+        }
 
         func();
+
+        writing_.store(false);
+        cv_.notify_all();
     }
 
 private:
     void EndRead() {
-        std::lock_guard<std::mutex> lock{read_mutex_};
-
-        if (--n_readers_ == 0) {
-            write_mutex_.unlock();
-        }
+        n_readers_.fetch_sub(1);
     }
 
-    std::mutex read_mutex_;
-    std::mutex entry_mutex_;
-    std::mutex write_mutex_;
-    int32_t n_readers_ = 0;
+    std::condition_variable cv_;
+    std::mutex write_mtx_;
+    std::atomic<bool> writing_ = 0;
+    std::atomic<int32_t> n_readers_ = 0;
 };
