@@ -28,10 +28,9 @@ public:
     template <typename F>
     void Write(F func) {
         writing_.store(true);
-        std::lock_guard<std::mutex> lock(mtx_);
 
-        while (n_readers_.load() > 0) {
-        }
+        std::unique_lock<std::mutex> lock(mtx_);
+        cv_.wait(lock, [&] { return n_readers_.load() == 0; });
 
         func();
 
@@ -41,7 +40,10 @@ public:
 
 private:
     void EndRead() {
-        n_readers_.fetch_sub(1);
+        if (n_readers_.fetch_sub(1) == 1) {
+            std::lock_guard<std::mutex> lock(mtx_);
+            cv_.notify_all();
+        }
     }
 
     std::condition_variable cv_;
