@@ -9,14 +9,9 @@ public:
     template <typename F>
     void Read(F func) {
         {
-            while (writing_.load()) {
-            }
-
             std::unique_lock<std::mutex> lock(mtx_);
+            cv_.wait(lock, [&] { return !writing_.load(); });
 
-            while (writing_.load()) {
-                cv_.wait(lock);
-            }
             n_readers_.fetch_add(1);
         }
 
