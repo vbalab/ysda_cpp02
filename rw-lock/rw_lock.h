@@ -9,8 +9,11 @@ public:
     template <typename F>
     void Read(F func) {
         {
-            std::unique_lock<std::mutex> lock(write_mtx_);
-    
+            while (writing_.load()) {
+            }
+
+            std::unique_lock<std::mutex> lock(mtx_);
+
             while (writing_.load()) {
                 cv_.wait(lock);
             }
@@ -30,7 +33,8 @@ public:
     template <typename F>
     void Write(F func) {
         writing_.store(true);
-        std::lock_guard<std::mutex> lock(write_mtx_);
+        std::lock_guard<std::mutex> lock(mtx_);
+
         while (n_readers_.load() > 0) {
         }
 
@@ -46,7 +50,7 @@ private:
     }
 
     std::condition_variable cv_;
-    std::mutex write_mtx_;
+    std::mutex mtx_;
     std::atomic<bool> writing_ = false;
     std::atomic<int32_t> n_readers_ = 0;
 };
