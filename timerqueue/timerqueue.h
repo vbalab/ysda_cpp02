@@ -29,7 +29,7 @@ public:
 
             if (kNow() >= top.time_) {
                 pq_.pop();
-                return std::move(top.value_);                
+                return std::move(top.value_);
             }
         }
     }
