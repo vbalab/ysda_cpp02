@@ -1,6 +1,4 @@
 #pragma once
-// #pragma GCC target("avx2")
-#pragma GCC optimize("Ofast,no-stack-protector,unroll-loops,fast-math")
 
 #include <mutex>
 #include <queue>
