@@ -14,26 +14,8 @@ public:
     explicit BufferedChannel(uint32_t size) : capacity_(size), closed_(false) {
     }
 
-    // template <typename U>
-    // void Send(U&& value) {
-    //     if (closed_.load()) {
-    //         throw std::runtime_error("Can't send to closed channel.");
-    //     }
-
-    //     writing_.fetch_add(1);
-
-    //     std::unique_lock<std::mutex> lock(mutex_);
-    //     write_cv_.wait(lock, [&] { return que_.size() < capacity_; });
-
-    //     que_.push(std::forward<U>(value));
-
-    //     writing_.fetch_sub(1);
-
-    //     lock.unlock();
-    //     read_cv_.notify_all();
-    // }
-
-    void Send(const T& value) {
+    template <typename U>
+    void Send(U&& value) {
         if (closed_.load()) {
             throw std::runtime_error("Can't send to closed channel.");
         }
@@ -43,25 +25,7 @@ public:
         std::unique_lock<std::mutex> lock(mutex_);
         write_cv_.wait(lock, [&] { return que_.size() < capacity_; });
 
-        que_.push(value);
-
-        writing_.fetch_sub(1);
-
-        lock.unlock();
-        read_cv_.notify_all();
-    }
-
-    void Send(T&& value) {
-        if (closed_.load()) {
-            throw std::runtime_error("Can't send to closed channel.");
-        }
-
-        writing_.fetch_add(1);
-
-        std::unique_lock<std::mutex> lock(mutex_);
-        write_cv_.wait(lock, [&] { return que_.size() < capacity_; });
-
-        que_.push(std::forward<T>(value));
+        que_.push(std::forward<U>(value));
 
         writing_.fetch_sub(1);
 
@@ -83,7 +47,7 @@ public:
         que_.pop();
 
         lock.unlock();
-        write_cv_.notify_all();
+        write_cv_.notify_one();
 
         return std::move(value);
     }
