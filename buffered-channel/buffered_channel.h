@@ -1,4 +1,6 @@
 #pragma once
+// #pragma GCC target("avx2")
+#pragma GCC optimize("Ofast,no-stack-protector,unroll-loops,fast-math")
 
 #include <mutex>
 #include <queue>
@@ -27,9 +29,10 @@ public:
 
         que_.push(std::forward<U>(value));
 
+        lock.unlock();
+
         writing_.fetch_sub(1);
 
-        lock.unlock();
         read_cv_.notify_all();
     }
 
@@ -47,6 +50,7 @@ public:
         que_.pop();
 
         lock.unlock();
+
         write_cv_.notify_one();
 
         return std::move(value);
