@@ -22,7 +22,7 @@ public:
 
         writing_.fetch_add(1);
 
-        std::unique_lock<std::mutex> lock(mutex_);
+        std::unique_lock<std::mutex> lock(write_mutex_);
         write_cv_.wait(lock, [&] { return que_.size() < capacity_; });
 
         que_.push(std::forward<U>(value));
@@ -34,7 +34,7 @@ public:
     }
 
     std::optional<T> Recv() {
-        std::unique_lock<std::mutex> lock(mutex_);
+        std::unique_lock<std::mutex> lock(read_mutex_);
         while (que_.empty()) {
             if (closed_.load() && writing_.load() == 0) {
                 return std::nullopt;
@@ -62,7 +62,8 @@ private:
     const size_t capacity_;
     std::queue<T> que_;
 
-    std::mutex mutex_;
+    std::mutex read_mutex_;
+    std::mutex write_mutex_;
     std::condition_variable read_cv_;
     std::condition_variable write_cv_;
     std::atomic<size_t> writing_;
