@@ -1,83 +1,74 @@
 #pragma once
 
-#include <memory>
-#include <atomic>
-#include <cstdint>
+#include <vector>
 #include <optional>
+#include <mutex>
+#include <condition_variable>
 #include <stdexcept>
+#include <utility>
 
-template <class T>
+template <typename T>
 class BufferedChannel {
 public:
-    explicit BufferedChannel(uint32_t size) : capacity_(size), head_(new Node), tail_(head_.get()) {
+    explicit BufferedChannel(size_t capacity) : capacity_(capacity), buffer_(capacity) {
     }
 
     template <typename U>
     void Send(U&& value) {
-        if (closed_.load()) {
+        std::unique_lock<std::mutex> lock(mutex_);
+
+        write_cv_.wait(lock, [this] { return count_ < capacity_ || closed_; });
+        if (closed_) {
             throw std::runtime_error("Can't send to closed channel.");
         }
 
-        n_writing_.fetch_add(1);
+        buffer_[tail_] = std::forward<U>(value);
+        tail_ = (tail_ + 1) % capacity_;
+        ++count_;
 
-        std::shared_ptr<T> data = std::make_shared<T>(std::forward<U>(value));
-        std::unique_ptr<Node> new_node = std::make_unique<Node>();
-        Node* new_tail = new_node.get();
+        lock.unlock();
 
-        while (writing_flag_.exchange(true)) {
-        }
-        while (size_.load() == capacity_) {
-        }
-
-        // push():
-        tail_->data = data;
-        tail_->next = std::move(new_node);
-        tail_ = new_tail;
-        size_.fetch_add(1);
-
-        n_writing_.fetch_sub(1);
-        writing_flag_.store(false);
+        read_cv_.notify_one();
     }
 
     std::optional<T> Recv() {
-        while (reading_flag_.exchange(true)) {
-        }
-        while (size_.load() == 0) {
-            if (closed_.load() && n_writing_.load() == 0) {
-                reading_flag_.store(false);
+        std::unique_lock<std::mutex> lock(mutex_);
 
-                return std::nullopt;
-            }
+        read_cv_.wait(lock, [this] { return count_ > 0 || closed_; });
+
+        if (count_ == 0 && closed_) {
+            return std::nullopt;
         }
 
-        // pop():
-        T value = std::move(*head_->data);
-        head_ = std::move(head_->next);
+        T value = std::move(*buffer_[head_]);
+        head_ = (head_ + 1) % capacity_;
+        --count_;
 
-        size_.fetch_sub(1);
-        reading_flag_.store(false);
+        lock.unlock();
 
-        return std::move(value);
+        write_cv_.notify_one();
+
+        return value;
     }
 
     void Close() {
-        closed_.store(true);
+        std::unique_lock<std::mutex> lock(mutex_);
+        closed_ = true;
+        lock.unlock();
+
+        read_cv_.notify_all();
+        write_cv_.notify_all();
     }
 
 private:
-    struct Node {
-        std::shared_ptr<T> data;
-        std::unique_ptr<Node> next;
-    };
-
-private:
     const size_t capacity_;
-    std::atomic<size_t> size_ = 0;
-    std::unique_ptr<Node> head_;
-    Node* tail_;
-    std::atomic<bool> closed_ = false;
+    std::vector<std::optional<T>> buffer_;
+    size_t head_ = 0;
+    size_t tail_ = 0;
+    size_t count_ = 0;
+    bool closed_ = false;
 
-    std::atomic<bool> writing_flag_ = false;
-    std::atomic<bool> reading_flag_ = false;
-    std::atomic<size_t> n_writing_ = 0;
+    std::mutex mutex_;
+    std::condition_variable read_cv_;
+    std::condition_variable write_cv_;
 };
