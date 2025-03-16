@@ -58,8 +58,6 @@ public:
 
         buffer_.Push(std::forward<U>(value));
 
-        lock.unlock();
-
         read_cv_.notify_one();
     }
 
@@ -72,8 +70,6 @@ public:
         }
 
         T value = buffer_.Pop();
-
-        lock.unlock();
 
         write_cv_.notify_one();
 
