@@ -39,7 +39,7 @@ public:
 
         writing_.fetch_sub(1);
 
-        read_cv_.notify_all();
+        read_cv_.notify_one();
     }
 
     std::optional<T> Recv() {
