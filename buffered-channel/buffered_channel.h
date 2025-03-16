@@ -1,12 +1,10 @@
 #pragma once
 
-#include <mutex>
 #include <memory>
 #include <atomic>
 #include <cstdint>
 #include <optional>
 #include <stdexcept>
-#include <condition_variable>
 
 template <class T>
 class BufferedChannel {
@@ -19,14 +17,17 @@ public:
         if (closed_.load()) {
             throw std::runtime_error("Can't send to closed channel.");
         }
-        writing_.fetch_add(1);
+
+        n_writing_.fetch_add(1);
 
         std::shared_ptr<T> data = std::make_shared<T>(std::forward<U>(value));
         std::unique_ptr<Node> new_node = std::make_unique<Node>();
         Node* new_tail = new_node.get();
 
-        std::unique_lock<std::mutex> lock(tail_mutex_);
-        write_cv_.wait(lock, [&] { return size_.load() < capacity_; });
+        while (writing_flag_.exchange(true)) {
+        }
+        while (size_.load() == capacity_) {
+        }
 
         // push():
         tail_->data = data;
@@ -34,39 +35,33 @@ public:
         tail_ = new_tail;
         size_.fetch_add(1);
 
-        lock.unlock();
-
-        writing_.fetch_sub(1);
-
-        read_cv_.notify_all();
+        n_writing_.fetch_sub(1);
+        writing_flag_.store(false);
     }
 
     std::optional<T> Recv() {
-        std::unique_lock<std::mutex> lock(head_mutex_);
+        while (reading_flag_.exchange(true)) {
+        }
         while (size_.load() == 0) {
-            if (closed_.load() && writing_.load() == 0) {
+            if (closed_.load() && n_writing_.load() == 0) {
+                reading_flag_.store(false);
+
                 return std::nullopt;
             }
-
-            read_cv_.wait(lock);
         }
 
         // pop():
         T value = std::move(*head_->data);
         head_ = std::move(head_->next);
+
         size_.fetch_sub(1);
-
-        lock.unlock();
-
-        write_cv_.notify_one();
+        reading_flag_.store(false);
 
         return std::move(value);
     }
 
     void Close() {
         closed_.store(true);
-
-        read_cv_.notify_all();
     }
 
 private:
@@ -82,9 +77,7 @@ private:
     Node* tail_;
     std::atomic<bool> closed_ = false;
 
-    std::mutex head_mutex_;
-    std::mutex tail_mutex_;
-    std::condition_variable read_cv_;
-    std::condition_variable write_cv_;
-    std::atomic<size_t> writing_ = 0;
+    std::atomic<bool> writing_flag_ = false;
+    std::atomic<bool> reading_flag_ = false;
+    std::atomic<size_t> n_writing_ = 0;
 };
