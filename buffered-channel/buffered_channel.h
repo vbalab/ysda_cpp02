@@ -11,8 +11,7 @@
 template <class T>
 class BufferedChannel {
 public:
-    explicit BufferedChannel(uint32_t size)
-        : capacity_(size), size_(0), head_(new Node), tail_(head_.get()), closed_(false) {
+    explicit BufferedChannel(uint32_t size) : capacity_(size), head_(new Node), tail_(head_.get()) {
     }
 
     template <typename U>
@@ -39,7 +38,7 @@ public:
 
         writing_.fetch_sub(1);
 
-        read_cv_.notify_one();
+        read_cv_.notify_all();
     }
 
     std::optional<T> Recv() {
@@ -78,14 +77,14 @@ private:
 
 private:
     const size_t capacity_;
-    std::atomic<size_t> size_;
+    std::atomic<size_t> size_ = 0;
     std::unique_ptr<Node> head_;
     Node* tail_;
-    std::atomic<bool> closed_;
+    std::atomic<bool> closed_ = false;
 
     std::mutex head_mutex_;
     std::mutex tail_mutex_;
     std::condition_variable read_cv_;
     std::condition_variable write_cv_;
-    std::atomic<size_t> writing_;
+    std::atomic<size_t> writing_ = 0;
 };
