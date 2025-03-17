@@ -1,88 +1,42 @@
-#pragma once
-
 #include <atomic>
-
-// class RWSpinLock {
-// public:
-//     void LockRead() {
-//         while (true) {
-//             while (write_.load(std::memory_order_acquire)) {
-//             }
-
-//             read_.fetch_add(1, std::memory_order_relaxed);
-
-//             if (!write_.load(std::memory_order_acquire)) {
-//                 return;
-//             }
-
-//             read_.fetch_sub(1, std::memory_order_relaxed);
-//         }
-//     }
-
-//     void UnlockRead() {
-//         read_.fetch_sub(1, std::memory_order_release);
-//     }
-
-//     void LockWrite() {
-//         while (write_.exchange(true, std::memory_order_acquire)) {
-//         }
-//         while (read_.load(std::memory_order_acquire) > 0) {
-//         }
-//     }
-
-//     void UnlockWrite() {
-//         write_.store(false, std::memory_order_release);
-//     }
-
-// private:
-//     std::atomic<bool> write_ = false;
-//     std::atomic<size_t> read_ = 0;
-// };
+#include <immintrin.h>  // For _mm_pause()
 
 class RWSpinLock {
 public:
+    // Readers acquire the lock by incrementing the counter.
     void LockRead() {
         while (true) {
-            uint32_t state = state_.load(std::memory_order_acquire);
-
-            if (state & kWriteFlag) {
+            int count = counter_.load();
+            // If a writer holds the lock (counter is negative), spin.
+            if (count < 0) {
                 continue;
             }
-
-            if (state_.compare_exchange_weak(state, state + kReaderIncrement)) {
-                return;
+            // Attempt to increment the counter.
+            if (counter_.compare_exchange_weak(count, count + 1)) {
+                break;
             }
         }
     }
 
     void UnlockRead() {
-        state_.fetch_sub(kReaderIncrement, std::memory_order_release);
+        counter_.fetch_sub(1);
     }
 
+    // Writer acquires the lock only if counter is 0.
     void LockWrite() {
         while (true) {
-            uint32_t state = state_.load(std::memory_order_acquire);
-
-            if (state & kWriteFlag) {
-                continue;
-            }
-
-            if (state_.compare_exchange_weak(state, state | kWriteFlag)) {
+            int expected = 0;
+            if (counter_.compare_exchange_weak(expected, -1)) {
                 break;
             }
-        }
-
-        while ((state_.load(std::memory_order_acquire) & ~kWriteFlag) != 0) {
         }
     }
 
     void UnlockWrite() {
-        state_.store(0, std::memory_order_release);
+        counter_.store(0);
     }
 
 private:
-    static constexpr uint32_t kWriteFlag = 1u;
-    static constexpr uint32_t kReaderIncrement = 2u;
-
-    std::atomic<uint32_t> state_ = 0;
+    // counter_ == -1 indicates a writer; non-negative values indicate number of readers.
+    std::atomic<int> counter_{0};
 };
