@@ -5,6 +5,7 @@
 #include <thread>
 #include <chrono>
 #include <optional>
+#include <barrier>
 
 class Runner {
 public:
@@ -63,17 +64,19 @@ private:
 
 class TimeRunner {
 public:
-    explicit TimeRunner(std::chrono::steady_clock::duration time) : time_{time} {
-        flag_.test_and_set(std::memory_order::relaxed);
-        threads_.emplace_back([&, end = std::chrono::steady_clock::now() + time] {
+    explicit TimeRunner(std::chrono::steady_clock::duration time, size_t workers_cnt = 0ul)
+        : time_{time}, sync_workers_(workers_cnt + 1) {
+        threads_.emplace_back([&] {
+            sync_workers_.arrive_and_wait();
+            const auto end = std::chrono::steady_clock::now() + time_;
             std::this_thread::sleep_until(end);
-            flag_.clear(std::memory_order::relaxed);
+            stop_.test_and_set(std::memory_order_relaxed);
         });
     }
 
     template <class Function, class... Args>
     void Do(Function&& func, Args&&... args) {
-        DoWithInit([] {}, std::forward<Function>(func), std::forward<Args>(args)...);
+        DoWithInit([this] { sync_workers_.arrive_and_wait(); }, std::forward<Function>(func), std::forward<Args>(args)...);
     }
 
     template <class InitFunction, class Function, class... Args>
@@ -83,7 +86,7 @@ public:
                                ... args = std::forward<Args>(args)]() mutable {
             init_f();
             size_t num_iterations = 0;
-            while (flag_.test(std::memory_order::relaxed)) {
+            while (!stop_.test(std::memory_order_relaxed)) {
                 func(std::forward<Args>(args)...);
                 ++num_iterations;
             }
@@ -93,12 +96,13 @@ public:
 
     std::chrono::steady_clock::duration Wait() {
         threads_.clear();
-        return time_ / std::max(1ul, num_iterations_.load());
+        return time_ / std::max(1ul, num_iterations_.load(std::memory_order::relaxed));
     }
 
 private:
     const std::chrono::steady_clock::duration time_;
+    std::barrier<> sync_workers_;
+    std::atomic_flag stop_;
     std::atomic<size_t> num_iterations_{0};
-    std::atomic_flag flag_;
     std::vector<std::jthread> threads_;
 };

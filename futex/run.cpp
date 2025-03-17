@@ -11,7 +11,7 @@ using namespace std::chrono_literals;
 static void Run(uint32_t num_threads, std::chrono::steady_clock::duration time) {
     auto counter = 0;
     Mutex mutex;
-    TimeRunner runner{1s};
+    TimeRunner runner{1s, num_threads};
     for (auto i = 0u; i < num_threads; ++i) {
         runner.Do([&] {
             mutex.Lock();

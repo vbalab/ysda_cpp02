@@ -31,24 +31,23 @@ TEST_CASE("Increment") {
 
     auto total = 0;
     {
-        std::atomic_ref total_a{total};
         std::vector<std::jthread> threads;
         for (auto i = 0; i < kNumThreadsInGroup; ++i) {
             threads.emplace_back([&, i] {
                 auto start = kNow();
                 while (ElapsedTime(start) < kTimeLimit) {
-                    rw_lock.Read([&total_a, &c = r_counters[i]] {
+                    rw_lock.Read([&total, &c = r_counters[i]] {
                         ++c;
-                        total_a.fetch_add(1);
+                        std::atomic_ref{total}.fetch_add(1, std::memory_order_relaxed);
                     });
                 }
             });
             threads.emplace_back([&, i] {
                 auto start = kNow();
                 while (ElapsedTime(start) < kTimeLimit) {
-                    rw_lock.Write([&total_a, &c = w_counters[i]] {
+                    rw_lock.Write([&total, &c = w_counters[i]] {
                         ++c;
-                        total_a.fetch_add(1);
+                        ++total;
                     });
                 }
             });

@@ -64,7 +64,7 @@ TEST_CASE("WithoutSleep") {
     }
     size_t counter = 0u;
     RWSpinLock spin;
-    TimeRunner runner{1s};
+    TimeRunner runner{1s, kThreadsCount};
     CPUTimer timer;
     for (auto i = 0u; i < kThreadsCount; ++i) {
         runner.Do([&] {
@@ -75,6 +75,6 @@ TEST_CASE("WithoutSleep") {
     }
     runner.Wait();
 
-    auto cpu_time = timer.GetTimes().cpu_time;
+    auto cpu_time = timer.GetTimes().cpu_utime;
     CHECK(cpu_time > 400ms * kThreadsCount);
 }

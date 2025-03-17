@@ -17,7 +17,7 @@ using namespace std::chrono_literals;
 
 void StressEnqueue(uint32_t num_producers) {
     MPMCBoundedQueue<int> queue{64};
-    TimeRunner runner{1s};
+    TimeRunner runner{1s, num_producers};
     for (auto i = 0u; i < num_producers; ++i) {
         runner.Do([&] { queue.Enqueue(0); });
     }
@@ -27,11 +27,11 @@ void StressEnqueue(uint32_t num_producers) {
 
 void StressEnqueueDequeue(uint32_t num_producers, uint32_t num_consumers) {
     MPMCBoundedQueue<int> queue{64};
-    TimeRunner prod_runner{1s};
+    TimeRunner prod_runner{1s, num_producers};
     for (auto i = 0u; i < num_producers; ++i) {
         prod_runner.Do([&] { queue.Enqueue(0); });
     }
-    TimeRunner cons_runner{1s};
+    TimeRunner cons_runner{1s, num_consumers};
     for (auto i = 0u; i < num_consumers; ++i) {
         cons_runner.Do([&](int x) { queue.Dequeue(x); }, 0);
     }
@@ -45,7 +45,7 @@ void CorrectnessEnqueueDequeue(uint32_t num_producers, uint32_t num_consumers) {
     std::vector<int> dequeued(num_producers);
     MPMCBoundedQueue<int> queue{64};
 
-    TimeRunner prod_runner{1s};
+    TimeRunner prod_runner{1s, num_producers};
     for (auto i = 0u; i < num_producers; ++i) {
         auto c = std::make_shared<int>(0);
         auto func = [&, i, c] { *c += queue.Enqueue(i); };
@@ -55,7 +55,7 @@ void CorrectnessEnqueueDequeue(uint32_t num_producers, uint32_t num_consumers) {
         prod_runner.Do(TaskWithExit{std::move(func), std::move(on_exit)});
     }
 
-    TimeRunner cons_runner{1s};
+    TimeRunner cons_runner{1s, num_consumers};
     for (auto i = 0u; i < num_consumers; ++i) {
         auto counters = std::make_shared<std::vector<int>>(num_producers);
         auto func = [&, counters, &c = *counters] {
@@ -76,7 +76,7 @@ void CorrectnessEnqueueDequeue(uint32_t num_producers, uint32_t num_consumers) {
     CHECK(cons_runner.Wait() < 100ns);
     int value;
     while (queue.Dequeue(value)) {
-        std::atomic_ref<int>{dequeued[value]}.fetch_add(1, std::memory_order_relaxed);
+        ++dequeued[value];
     }
     CHECK_THAT(enqueued, Catch::Matchers::Equals(dequeued));
 }

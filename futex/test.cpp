@@ -72,7 +72,7 @@ TEST_CASE("Spinlock") {
         CPUTimer timer;
         std::this_thread::sleep_for(1s);
 
-        auto cpu_time = timer.GetTimes().cpu_time;
+        auto cpu_time = timer.GetTimes().cpu_utime;
         INFO("your threads do not sleep, you probably implemented spinlock");
         CHECK(cpu_time < 1ms);
         mutex.Unlock();
@@ -82,7 +82,7 @@ TEST_CASE("Spinlock") {
     std::jthread waiter{[&] {
         CPUTimer timer{CPUTimer::THREAD};
         mutex.Lock();  // thread should not consume cpu until holder finished
-        auto cpu_time = timer.GetTimes().cpu_time;
+        auto cpu_time = timer.GetTimes().cpu_utime;
         CHECK(cpu_time < 1ms);
         mutex.Unlock();
     }};

@@ -24,7 +24,12 @@ class CPUTimer {
     using Clock = std::chrono::steady_clock;
     struct Times {
         Clock::duration wall_time;
-        std::chrono::microseconds cpu_time;
+        std::chrono::microseconds cpu_utime;
+        std::chrono::microseconds cpu_stime;
+
+        std::chrono::microseconds TotalCpuTime() const {
+            return cpu_utime + cpu_stime;
+        }
     };
 
 public:
@@ -36,27 +41,46 @@ public:
     }
 
     Times GetTimes() const {
-        return {Clock::now() - wall_start_, GetCPUTime() - cpu_start_};
+        return {
+            .wall_time = Clock::now() - wall_start_,
+            .cpu_utime = GetCPUUTime() - cpu_ustart_,
+            .cpu_stime = GetCPUSTime() - cpu_sstart_,
+        };
     }
 
 private:
-    std::chrono::microseconds GetCPUTime() const {
 #ifdef __linux__
+    std::chrono::microseconds GetCPUTime(timeval rusage::* field) const {
         if (rusage usage; ::getrusage(static_cast<int>(type_), &usage)) {
             throw std::system_error{errno, std::generic_category()};
         } else {
-            auto time = usage.ru_utime;
-            return std::chrono::microseconds{1'000'000ll * time.tv_sec + time.tv_usec};
+            auto utime = usage.*field;
+            return std::chrono::microseconds{1'000'000ll * utime.tv_sec + utime.tv_usec};
         }
+    }
+#endif
+
+    std::chrono::microseconds GetCPUUTime() const {
+#ifdef __linux__
+        return GetCPUTime(&rusage::ru_utime);
 #else
         auto time = Clock::now().time_since_epoch();
         return std::chrono::duration_cast<std::chrono::microseconds>(time);
 #endif
     }
 
+    std::chrono::microseconds GetCPUSTime() const {
+#ifdef __linux__
+        return GetCPUTime(&rusage::ru_stime);
+#else
+        return {};
+#endif
+    }
+
     const Type type_;
     const std::chrono::time_point<Clock> wall_start_ = Clock::now();
-    const std::chrono::microseconds cpu_start_ = GetCPUTime();
+    const std::chrono::microseconds cpu_ustart_ = GetCPUUTime();
+    const std::chrono::microseconds cpu_sstart_ = GetCPUSTime();
 };
 
 #ifdef __linux__

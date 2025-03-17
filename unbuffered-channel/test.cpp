@@ -1,5 +1,6 @@
 #include "unbuffered_channel.h"
 #include "test_channel.h"
+#include "util.h"
 
 #include <thread>
 
@@ -144,4 +145,76 @@ TEST_CASE("BlockRunSender") {
 
 TEST_CASE("BlockRunReceiver") {
     BlockRun<BlockType::kReceiver>();
+}
+
+TEST_CASE("Passive waiting") {
+    UnbufferedChannel<int> channel;
+
+    std::jthread sender([&] {
+        CPUTimer timer{CPUTimer::THREAD};
+        channel.Send(1);
+        auto cpu_time = timer.GetTimes().TotalCpuTime();
+        CHECK_MT(cpu_time < 1ms);
+    });
+
+    std::jthread receiver([&] {
+        std::this_thread::sleep_for(std::chrono::milliseconds{500});
+        channel.Recv();
+    });
+
+    std::this_thread::sleep_for(std::chrono::milliseconds{1000});
+
+    channel.Close();
+}
+
+TEST_CASE("Rendezvous") {
+    UnbufferedChannel<int> channel;
+    std::atomic_flag finished{false};
+
+    std::jthread sender([&] {
+        channel.Send(42);
+        finished.test_and_set();
+    });
+
+    std::this_thread::sleep_for(20ms);
+    REQUIRE_FALSE(finished.test());
+    REQUIRE(channel.Recv() == 42);
+}
+
+TEST_CASE("Spurious release") {
+    UnbufferedChannel<int> channel;
+    std::vector<std::jthread> senders;
+
+    for (auto _ = 0; _ < 10'000; ++_) {
+        std::mutex m;
+        std::condition_variable recv_cond;
+        std::condition_variable send_cond;
+        bool received{false}, checked{false};
+        int received_sender;
+
+        for (auto released_sender = 0; released_sender < 2; ++released_sender) {
+            senders.emplace_back([&, released_sender] {
+                channel.Send(released_sender);
+                std::unique_lock<std::mutex> _(m);
+                send_cond.wait(_, [&] { return received; });
+                REQUIRE(released_sender == received_sender);
+                received = false;
+                checked = true;
+                recv_cond.notify_one();
+            });
+        }
+
+        std::jthread receiver([&] {
+            for (int i = 0; i < 2; ++i) {
+                auto sender_id = channel.Recv();
+                std::unique_lock<std::mutex> _(m);
+                received_sender = *sender_id;
+                received = true;
+                send_cond.notify_one();
+                recv_cond.wait(_, [&] { return checked; });
+                checked = false;
+            }
+        });
+        senders.clear();
+    }
 }

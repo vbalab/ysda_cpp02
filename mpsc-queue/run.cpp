@@ -12,10 +12,10 @@ using namespace std::chrono_literals;
 TEST_CASE("Pop") {
     MPSCQueue<int> queue;
 
-    TimeRunner pop_runner{1200ms};
+    TimeRunner pop_runner{1200ms, 1};
     pop_runner.Do([&] { queue.Pop(); });
 
-    TimeRunner runner{1s};
+    TimeRunner runner{1s, 8};
     for (auto i = 0; i < 8; ++i) {
         runner.Do([&] { queue.Push(42); });
     }
@@ -25,7 +25,7 @@ TEST_CASE("Pop") {
 TEST_CASE("DequeueAll") {
     MPSCQueue<int> queue;
 
-    TimeRunner runner{1s};
+    TimeRunner runner{1s, 2};
     runner.Do([&] { queue.Push(24); });
 
     size_t count = 0;
