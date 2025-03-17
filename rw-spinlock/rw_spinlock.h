@@ -18,6 +18,8 @@ public:
             }
 
             read_.fetch_sub(1);
+
+            std::this_thread::yield();
         }
     }
 
