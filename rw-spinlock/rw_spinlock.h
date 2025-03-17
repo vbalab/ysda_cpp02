@@ -5,13 +5,18 @@
 class RWSpinLock {
 public:
     void LockRead() {
-        while (write_.load(std::memory_order_acquire)) {
-        }
-        read_.fetch_add(1, std::memory_order_acquire);
+        while (true) {
 
-        if (write_.load()) {
-            read_.fetch_sub(1, std::memory_order_release);
-            LockRead();
+            while (write_.load(std::memory_order_acquire)) {
+            }
+
+            read_.fetch_add(1, std::memory_order_relaxed);
+
+            if (!write_.load(std::memory_order_acquire)) {
+                return;
+            }
+
+            read_.fetch_sub(1, std::memory_order_relaxed);
         }
     }
 
