@@ -7,43 +7,83 @@ class RWSpinLock {
 public:
     void LockRead() {
         while (true) {
-            while (write_.load()) {
-                std::this_thread::yield();
+            int count = counter_.load();
+
+            if (count < 0) {
+                continue;
             }
 
-            read_.fetch_add(1);
-
-            if (!write_.load()) {
-                return;
+            if (counter_.compare_exchange_weak(count, count + 1)) {
+                break;
             }
-
-            read_.fetch_sub(1);
-
             std::this_thread::yield();
         }
     }
 
     void UnlockRead() {
-        read_.fetch_sub(1);
+        counter_.fetch_sub(1);
     }
 
     void LockWrite() {
-        while (write_.exchange(true)) {
-            std::this_thread::yield();
-        }
-        while (read_.load() > 0) {
+        while (true) {
+            int expected = 0;
+            if (counter_.compare_exchange_weak(expected, -1)) {
+                break;
+            }
             std::this_thread::yield();
         }
     }
 
     void UnlockWrite() {
-        write_.store(false);
+        counter_.store(0);
     }
 
 private:
-    std::atomic<bool> write_ = false;
-    std::atomic<size_t> read_ = 0;
+    // counter_ == -1 indicates a writer; non-negative values indicate number of readers.
+    std::atomic<int> counter_{0};
 };
+
+// class RWSpinLock {
+// public:
+//     void LockRead() {
+//         while (true) {
+//             while (write_.load()) {
+//                 std::this_thread::yield();
+//             }
+
+//             read_.fetch_add(1);
+
+//             if (!write_.load()) {
+//                 return;
+//             }
+
+//             read_.fetch_sub(1);
+
+//             std::this_thread::yield();
+//         }
+//     }
+
+//     void UnlockRead() {
+//         read_.fetch_sub(1);
+//     }
+
+//     void LockWrite() {
+//         while (write_.exchange(true)) {
+//             std::this_thread::yield();
+//         }
+//         while (read_.load() > 0) {
+//             std::this_thread::yield();
+//         }
+//     }
+
+//     void UnlockWrite() {
+//         write_.store(false);
+//     }
+
+// private:
+//     std::atomic<bool> write_ = false;
+//     std::atomic<size_t> read_ = 0;
+// };
 
 // class RWSpinLock {
 // public:
