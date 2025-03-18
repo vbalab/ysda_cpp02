@@ -28,7 +28,7 @@ public:
 
     template <char... Other>
     consteval auto operator==(SString<Other...> other) const {
-        return std::bool_constant<kValue == other.kValue>{};
+        return std::bool_constant < kValue == other.kValue > {};
     }
 
     template <typename T>
@@ -39,7 +39,7 @@ public:
 
     template <char... Other>
     consteval auto operator!=(SString<Other...> other) const {
-        return std::bool_constant<kValue != other.kValue>{};
+        return std::bool_constant < kValue != other.kValue > {};
     }
 
     template <char... Other>

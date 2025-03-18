@@ -16,7 +16,7 @@ struct SSizet {
 
     template <size_t Other>
     consteval auto operator==(SSizet<Other>) const {
-        return std::bool_constant<kValue == Other>{};
+        return std::bool_constant < kValue == Other > {};
     }
 
     template <typename T>
@@ -27,7 +27,7 @@ struct SSizet {
 
     template <size_t Other>
     consteval auto operator!=(SSizet<Other>) const {
-        return std::bool_constant<kValue != Other>{};
+        return std::bool_constant < kValue != Other > {};
     }
 
     template <size_t Other>
