@@ -60,10 +60,6 @@ consteval auto operator!=(T, SString<S...>) {
     return std::true_type{};
 }
 
-//??? operator==(...);
-
-//??? operator!=(...);
-
 namespace literals {
 __extension__ template <std::same_as<char> CharType, CharType... S>
 constexpr SString<S...> operator""_cs() noexcept {
