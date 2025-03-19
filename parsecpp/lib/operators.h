@@ -4,8 +4,8 @@
 
 namespace ps {
 namespace operators {
-auto operator|(...);
+// auto operator|(...);
 
-auto operator+(...);
+// auto operator+(...);
 }  // namespace operators
 }  // namespace ps
