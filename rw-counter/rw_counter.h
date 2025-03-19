@@ -2,30 +2,45 @@
 
 #include <atomic>
 #include <memory>
+#include <vector>
+#include <mutex>
 
-class Incrementer {
+class alignas(64) Incrementer {
 public:
-    explicit Incrementer(std::atomic<int64_t>* counter) : counter_{counter} {
-    }
-
     void Increment() {
-        ++*counter_;
+        counter_.fetch_add(1);
+    }
+    int64_t GetValue() const {
+        return counter_.load();
     }
 
 private:
-    std::atomic<int64_t>* counter_;
+    std::atomic<int64_t> counter_{0};  // 8 bytes
+    // [[maybe_unused]] char padding_[64 - sizeof(std::atomic<int64_t>)];  // 56 bytes padding
 };
 
 class ReadWriteAtomicCounter {
 public:
-    std::unique_ptr<Incrementer> GetIncrementer() {
-        return std::make_unique<Incrementer>(&counter_);
+    std::shared_ptr<Incrementer> GetIncrementer() {
+        std::lock_guard<std::mutex> lock(mutex_);
+
+        counters_.push_back(std::make_shared<Incrementer>());
+
+        return counters_.back();
     }
 
     int64_t GetValue() const {
-        return counter_;
+        std::lock_guard<std::mutex> lock(mutex_);
+
+        int64_t sum = 0;
+        for (auto& counter : counters_) {
+            sum += counter->GetValue();
+        }
+
+        return sum;
     }
 
 private:
-    std::atomic<int64_t> counter_ = 0;
+    mutable std::mutex mutex_;
+    std::vector<std::shared_ptr<Incrementer>> counters_;  // guarded by mutex_
 };
