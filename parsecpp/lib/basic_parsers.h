@@ -53,7 +53,8 @@ template <char... C>
 struct PString {
     PString() = default;
 
-    // explicit constexpr PString(SString<C...>);
+    explicit constexpr PString(SString<C...>) {
+    }
 
     static constexpr ParseResult<std::string_view> operator()(Input in) {
         if (in.empty()) {
