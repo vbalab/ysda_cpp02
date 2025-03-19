@@ -29,7 +29,7 @@ struct PSomeChar {
         }
 
         std::string error_message = "Expected one of ";
-        ((error_message += '`' + C + "` "), ...);
+        ((error_message.push_back(C), error_message.append(" ")), ...);
         error_message += "got ";
         error_message += std::string(1, in[0]);
         return std::unexpected(ParseError{error_message, in});
