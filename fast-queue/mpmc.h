@@ -12,14 +12,14 @@ public:
         assert(capacity_ % 2 == 0);
 
         for (size_t i = 0; i < capacity_; ++i) {
-            buffer_[i].gen.store(i, std::memory_order_relaxed);
+            buffer_[i].gen.store(i, std::memory_order_release);
         }
     }
 
     bool Enqueue(const T& value) {
         while (true) {
-            size_t head = head_.load(std::memory_order_relaxed);
-            size_t tail = tail_.load(std::memory_order_acquire);
+            size_t head = head_.load();
+            size_t tail = tail_.load();
 
             if (tail - head == capacity_) {
                 return false;
@@ -28,10 +28,9 @@ public:
             auto& cell = buffer_[tail % capacity_];
             size_t expected = tail;
 
-            if (cell.gen.compare_exchange_weak(expected, tail + 1, std::memory_order_acq_rel,
-                                               std::memory_order_relaxed)) {
+            if (cell.gen.compare_exchange_weak(expected, tail + 1, std::memory_order_acq_rel)) {
                 cell.val = value;
-                tail_.fetch_add(1, std::memory_order_release);
+                tail_.fetch_add(1);
                 return true;
             }
 
@@ -41,8 +40,8 @@ public:
 
     bool Dequeue(T& data) {
         while (true) {
-            size_t head = head_.load(std::memory_order_relaxed);
-            size_t tail = tail_.load(std::memory_order_acquire);
+            size_t head = head_.load();
+            size_t tail = tail_.load();
 
             if (head == tail) {
                 return false;
@@ -52,10 +51,9 @@ public:
             size_t expected = head + 1;
 
             if (cell.gen.compare_exchange_weak(expected, head + capacity_,
-                                               std::memory_order_acq_rel,
-                                               std::memory_order_relaxed)) {
+                                               std::memory_order_acq_rel)) {
                 data = cell.val;
-                head_.fetch_add(1, std::memory_order_release);
+                head_.fetch_add(1);
                 return true;
             }
 
