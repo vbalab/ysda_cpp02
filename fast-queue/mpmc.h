@@ -1,9 +1,9 @@
 #pragma once
 
-#include <cassert>
 #include <atomic>
 #include <vector>
-#include <expected>
+#include <thread>
+#include <cassert>
 
 template <class T>
 class MPMCBoundedQueue {
@@ -18,40 +18,47 @@ public:
 
     bool Enqueue(const T& value) {
         while (true) {
-            size_t tail = tail_.load();
+            size_t head = head_.load(std::memory_order_relaxed);
+            size_t tail = tail_.load(std::memory_order_acquire);
 
-            if (tail - head_.load() == capacity_) {
-                break;
+            if (tail - head == capacity_) {
+                return false;
             }
 
-            if (buffer_[tail % capacity_].gen.compare_exchange_weak(tail, tail + 1)) {
+            if (buffer_[tail % capacity_].gen.compare_exchange_weak(
+                    tail, tail + 1, std::memory_order_acquire, std::memory_order_relaxed)) {
                 buffer_[tail % capacity_].val = value;
-                tail_.fetch_add(1);
+
+                tail_.fetch_add(1, std::memory_order_release);
 
                 return true;
             }
-        }
 
-        return false;
+            std::this_thread::yield();
+        }
     }
 
     bool Dequeue(T& data) {
         while (true) {
-            size_t head = head_.load();
+            size_t head = head_.load(std::memory_order_relaxed);
+            size_t tail = tail_.load(std::memory_order_acquire);
 
-            if (head == tail_.load()) {
-                break;
+            if (head == tail) {
+                return false;
             }
 
-            if (buffer_[head % capacity_].gen.compare_exchange_weak(head + 1, head + capacity_)) {
+            if (buffer_[head % capacity_].gen.compare_exchange_weak(head + 1, head + capacity_,
+                                                                    std::memory_order_acquire,
+                                                                    std::memory_order_relaxed)) {
                 data = buffer_[head % capacity_].val;
-                head_.fetch_add(1);
+
+                head_.fetch_add(1, std::memory_order_release);
 
                 return true;
             }
-        }
 
-        return false;
+            std::this_thread::yield();
+        }
     }
 
 private:
@@ -62,6 +69,6 @@ private:
 
     const std::size_t capacity_;
     std::vector<Elem> buffer_;
-    std::atomic<size_t> head_{0};
-    std::atomic<size_t> tail_{0};
+    alignas(64) std::atomic<size_t> head_{0};
+    alignas(64) std::atomic<size_t> tail_{0};
 };
