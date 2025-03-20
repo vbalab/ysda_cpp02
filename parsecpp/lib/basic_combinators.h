@@ -45,7 +45,7 @@ struct PMany {
         Parser parser = Parser{};
         std::deque<OutputType> results;
 
-        Input tail;
+        Input tail = in;
         ParseResult<OutputType> result = parser(in);
         while (result.has_value()) {
             results.push_back(result->val);
