@@ -10,8 +10,9 @@ class MPMCBoundedQueue {
 public:
     explicit MPMCBoundedQueue(size_t capacity) : capacity_{capacity}, buffer_(capacity) {
         assert(capacity_ % 2 == 0);
+
         for (size_t i = 0; i < capacity_; ++i) {
-            buffer_[i].gen.store(i);
+            buffer_[i].gen.store(i, std::memory_order_relaxed);
         }
     }
 
@@ -24,9 +25,12 @@ public:
                 return false;
             }
 
-            if (buffer_[tail % capacity_].gen.compare_exchange_weak(
-                    tail, tail + 1, std::memory_order_acquire, std::memory_order_relaxed)) {
-                buffer_[tail % capacity_].val = value;
+            auto& cell = buffer_[tail % capacity_];
+            size_t expected = tail;
+
+            if (cell.gen.compare_exchange_weak(expected, tail + 1, std::memory_order_acq_rel,
+                                               std::memory_order_relaxed)) {
+                cell.val = value;
                 tail_.fetch_add(1, std::memory_order_release);
                 return true;
             }
@@ -44,12 +48,13 @@ public:
                 return false;
             }
 
-            // Use a local variable for the expected value.
+            auto& cell = buffer_[head % capacity_];
             size_t expected = head + 1;
-            if (buffer_[head % capacity_].gen.compare_exchange_weak(expected, head + capacity_,
-                                                                    std::memory_order_acquire,
-                                                                    std::memory_order_relaxed)) {
-                data = buffer_[head % capacity_].val;
+
+            if (cell.gen.compare_exchange_weak(expected, head + capacity_,
+                                               std::memory_order_acq_rel,
+                                               std::memory_order_relaxed)) {
+                data = cell.val;
                 head_.fetch_add(1, std::memory_order_release);
                 return true;
             }
