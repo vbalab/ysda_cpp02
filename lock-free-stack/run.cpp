@@ -11,7 +11,7 @@ using namespace std::chrono_literals;
 
 TEST_CASE("Stress Push") {
     Stack<int> stack;
-    TimeRunner runner{1s};
+    TimeRunner runner{1s, 8};
 
     for (auto i = 0; i < 8; ++i) {
         TaskWithExit task{[&] { stack.Push(0); }, UnregisterThread};
@@ -24,13 +24,13 @@ TEST_CASE("Stress Push") {
 static void StressPushPop(uint32_t num_push_threads, uint32_t num_pop_threads) {
     Stack<int> stack;
 
-    TimeRunner push_runner{1s};
+    TimeRunner push_runner{1s, num_push_threads};
     for (auto i = 0u; i < num_push_threads; ++i) {
         TaskWithExit task{[&] { stack.Push(0); }, UnregisterThread};
         push_runner.DoWithInit(RegisterThread, std::move(task));
     }
 
-    TimeRunner pop_runner{1s};
+    TimeRunner pop_runner{1s, num_pop_threads};
     for (auto i = 0u; i < num_pop_threads; ++i) {
         auto func = [&, value = 0]() mutable { stack.Pop(&value); };
         TaskWithExit task{std::move(func), UnregisterThread};

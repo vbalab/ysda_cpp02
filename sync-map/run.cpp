@@ -21,7 +21,7 @@ void RunSharedMutex(uint32_t num_threads) {
         map[i] = i;
     }
 
-    TimeRunner runner{1s};
+    TimeRunner runner{1s, num_threads};
     std::shared_mutex mutex;
     auto is_error = false;
 
@@ -46,7 +46,7 @@ void RunSyncMap(uint32_t num_threads) {
         map.Insert(i, i);
     }
 
-    TimeRunner runner{1s};
+    TimeRunner runner{1s, num_threads};
     auto is_error = false;
 
     for (auto i = 0u; i < num_threads; ++i) {

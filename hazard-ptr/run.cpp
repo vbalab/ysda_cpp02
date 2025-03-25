@@ -13,7 +13,7 @@ namespace {
 using namespace std::chrono_literals;
 
 void RunReadOnly(uint32_t num_threads, std::atomic<int*>* value) {
-    TimeRunner runner{1s};
+    TimeRunner runner{1s, num_threads};
 
     for (auto i = 0u; i < num_threads; ++i) {
         auto x = std::make_shared<int>(0);

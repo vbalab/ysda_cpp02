@@ -64,8 +64,8 @@ private:
 
 class TimeRunner {
 public:
-    explicit TimeRunner(std::chrono::steady_clock::duration time, size_t workers_cnt = 0ul)
-        : time_{time}, sync_workers_(workers_cnt + 1) {
+    explicit TimeRunner(std::chrono::steady_clock::duration time, size_t wait_workers = 0ul)
+        : time_{time}, wait_workers_{wait_workers}, sync_workers_(wait_workers + 1) {
         threads_.emplace_back([&] {
             sync_workers_.arrive_and_wait();
             const auto end = std::chrono::steady_clock::now() + time_;
@@ -76,7 +76,7 @@ public:
 
     template <class Function, class... Args>
     void Do(Function&& func, Args&&... args) {
-        DoWithInit([this] { sync_workers_.arrive_and_wait(); }, std::forward<Function>(func), std::forward<Args>(args)...);
+        DoWithInit([] {}, std::forward<Function>(func), std::forward<Args>(args)...);
     }
 
     template <class InitFunction, class Function, class... Args>
@@ -86,6 +86,9 @@ public:
                                ... args = std::forward<Args>(args)]() mutable {
             init_f();
             size_t num_iterations = 0;
+            if (wait_workers_) {
+                sync_workers_.arrive_and_wait();
+            }
             while (!stop_.test(std::memory_order_relaxed)) {
                 func(std::forward<Args>(args)...);
                 ++num_iterations;
@@ -101,6 +104,7 @@ public:
 
 private:
     const std::chrono::steady_clock::duration time_;
+    const size_t wait_workers_;
     std::barrier<> sync_workers_;
     std::atomic_flag stop_;
     std::atomic<size_t> num_iterations_{0};
