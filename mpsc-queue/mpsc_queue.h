@@ -17,8 +17,9 @@ public:
     void Push(T value) {
         Node* new_head = new Node(std::move(value));
 
-        Node* old_head = head_.exchange(new_head);
-        new_head->next = old_head;
+        while (!head_.compare_exchange_weak(new_head->next, new_head)) {
+            new_head->next = head_.load();
+        }
     }
 
     std::optional<T> Pop() {
@@ -50,6 +51,7 @@ public:
     ~MPSCQueue() {
         DequeueAll([](T&&) {});
     }
+
 private:
     std::atomic<Node*> head_;
 };
