@@ -1,46 +1,52 @@
 #pragma once
 
-#include <stack>
-#include <mutex>
+#include <atomic>
 #include <optional>
 
 template <class T>
 class MPSCQueue {
+    struct Node {
+        T value;
+        Node* next;
+
+        Node(T value) : value(std::move(value)), next(nullptr) {
+        }
+    };
+
 public:
-    // Push adds one element to stack top.
-    // Safe to call from multiple threads.
     void Push(T value) {
-        std::lock_guard guard{mutex_};
-        stack_.push(std::move(value));
+        Node* new_head = new Node(std::move(value));
+
+        Node* old_head = head_.exchange(new_head);
+        new_head->next = old_head;
     }
 
-    // Pop removes top element from the stack.
-    // Not safe to call concurrently.
     std::optional<T> Pop() {
-        std::lock_guard guard{mutex_};
-        if (stack_.empty()) {
-            return std::nullopt;
+        while (Node* head = head_.load()) {
+            if (head_.compare_exchange_weak(head, head->next)) {
+                T value = std::move(head->value);
+                delete head;
+
+                return value;
+            }
         }
-        std::optional result = std::move(stack_.top());
-        stack_.pop();
-        return result;
+
+        return std::nullopt;
     }
 
-    // DequeuedAll Pop's all elements from the stack and calls callback() for each.
-    // Not safe to call concurrently with Pop()
     void DequeueAll(auto&& callback) {
-        std::stack<T> stack;
-        {
-            std::lock_guard guard{mutex_};
-            stack = std::move(stack_);
-        }
-        while (!stack.empty()) {
-            callback(std::move(stack.top()));
-            stack.pop();
+        Node* head = head_.exchange(nullptr);
+
+        while (head) {
+            callback(std::move(head->value));
+
+            Node* next = head->next;
+            delete head;
+
+            head = next;
         }
     }
 
 private:
-    std::stack<T> stack_;
-    std::mutex mutex_;
+    std::atomic<Node*> head_;
 };
