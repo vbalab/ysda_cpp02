@@ -47,6 +47,9 @@ public:
         }
     }
 
+    ~MPSCQueue() {
+        DequeueAll([](T&&) {});
+    }
 private:
     std::atomic<Node*> head_;
 };
