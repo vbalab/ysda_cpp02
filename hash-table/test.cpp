@@ -1,10 +1,16 @@
 #include "commons.h"
+#include "runner.h"
 #include "concurrent_hash_map.h"
 
-#include <string>
-#include <unordered_set>
+#include <algorithm>
+#include <atomic>
+#include <chrono>
+#include <random>
 #include <ranges>
 #include <stdexcept>
+#include <string>
+#include <unordered_set>
+#include <vector>
 
 #include <catch2/catch_test_macros.hpp>
 
@@ -78,6 +84,35 @@ TEST_CASE("Insertions") {
     for (auto i = 0; i < 4; ++i) {
         tester.AddTask<QueryType::INSERT>(Random{kSeed + i});
     }
+}
+
+size_t OneDummyHash(int x) {
+    static const auto kMod = Random{kSeed, 2000}();
+    return x % kMod;
+}
+
+size_t AnotherDummyHash(int x) {
+    static const auto kMod = Random{kSeed + 42, 2000}();
+    return x % kMod;
+}
+
+void CheckCollisions(auto hash) {
+    using namespace std::chrono_literals;
+    ConcurrentHashMap<int, int, decltype(hash)> map(64, 1, hash);
+    for (auto k = 0; k < 25'000; ++k) {
+        map.Insert(k, k);
+    }
+    const auto start = std::chrono::steady_clock::now();
+    for (auto k = 0; k < 25'000; ++k) {
+        REQUIRE(map.Find(k).first);
+    }
+    const auto elapsed = std::chrono::steady_clock::now() - start;
+    REQUIRE(elapsed < 70ms);
+}
+
+TEST_CASE("Collisions") {
+    CheckCollisions(OneDummyHash);
+    CheckCollisions(AnotherDummyHash);
 }
 
 TEST_CASE("Searching") {
@@ -159,4 +194,109 @@ TEST_CASE("OneThreadInteraction") {
         }
     }
     REQUIRE(table.Size() == total_size);
+}
+
+TEST_CASE("Clear Consistency") {
+    using namespace std::chrono_literals;
+    static constexpr auto kMapSize = 100;
+    ConcurrentHashMap<int, int> map(kMapSize);
+    std::mt19937 rnd(kSeed);
+    std::vector<int> elements(kMapSize);
+    std::iota(elements.begin(), elements.end(), 0);
+    std::atomic_flag full{false};
+
+    const auto fill_map = [&] {
+        std::ranges::shuffle(elements, rnd);
+        for (auto kv : elements) {
+            REQUIRE(map.Insert(kv, kv));
+        }
+        full.test_and_set(std::memory_order_release);
+        full.notify_one();
+    };
+
+    const auto clear_map = [&] {
+        full.wait(false, std::memory_order_acquire);
+        map.Clear();
+        full.clear(std::memory_order_release);
+        full.notify_one();
+    };
+
+    const auto check_map_cleared = [&] {
+        std::ranges::shuffle(elements, rnd);
+        full.wait(true, std::memory_order_acquire);
+        for (auto kv : elements) {
+            const auto [found, _] = map.Find(kv);
+            REQUIRE(!found);
+        }
+    };
+
+    Runner runner{5000};
+    runner.Do(clear_map);
+    runner.Do([&] {
+        fill_map();
+        check_map_cleared();
+    });
+}
+
+template <typename Func>
+struct Invert {
+    Invert(const Func& func) : func(func) {
+    }
+
+    template <typename... Args>
+    bool operator()(Args&&... args) const {
+        return !func(std::forward<Args>(args)...);
+    }
+
+    const Func func;
+};
+
+void CkeckFollows(const auto& cause, const auto& effect) {
+    using namespace std::chrono_literals;
+    static constexpr auto kMapSize = 100;
+    static ConcurrentHashMap<int, int> map(kMapSize);
+    static constexpr auto kElements = std::views::iota(0, kMapSize);
+    std::atomic_flag barrier;
+
+    const auto check_relationship = [&](const auto& cause, const auto& effect, const auto& range) {
+        for (auto k : range) {
+            while (!cause(map, k)) {
+            }
+            REQUIRE(effect(map, k));
+        }
+    };
+
+    Runner runner{5000};
+    runner.Do([&] {
+        for (auto k : kElements) {
+            map.Insert(k, k);
+        }
+        barrier.wait(false, std::memory_order_acquire);
+        for (auto k : kElements | std::views::reverse) {
+            map.Erase(k);
+        }
+        barrier.wait(true, std::memory_order_acquire);
+    });
+    runner.Do([&] {
+        check_relationship(cause, effect, kElements);
+        barrier.test_and_set(std::memory_order_release);
+        barrier.notify_one();
+        check_relationship(Invert<decltype(cause)>(cause), Invert<decltype(effect)>(effect),
+                           kElements | std::views::reverse);
+        barrier.clear(std::memory_order_release);
+        barrier.notify_one();
+    });
+}
+
+TEST_CASE("Insert Erase Consistency") {
+    const auto inserted = [](const ConcurrentHashMap<int, int>& map, size_t k) {
+        const auto [found, _] = map.Find(k);
+        return found;
+    };
+
+    const auto size_inc = [](const ConcurrentHashMap<int, int>& map, size_t k) {
+        return map.Size() > k;
+    };
+    CkeckFollows(inserted, size_inc);
+    CkeckFollows(size_inc, inserted);
 }

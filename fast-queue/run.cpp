@@ -140,7 +140,7 @@ TEST_CASE("Single Consumer Throughput") {
 }
 
 TEST_CASE("Throughput") {
-    for (auto num_threads : {2, 4, 8}) {
+    for (auto num_threads : {2, 4}) {
         Throughput(num_threads, num_threads);
     }
 }

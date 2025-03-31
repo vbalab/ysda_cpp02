@@ -47,6 +47,10 @@ void RunRareUpdates(uint32_t num_threads) {
     }};
 
     RunReadOnly(num_threads, &value);
+
+    updater.request_stop();
+    updater.join();
+    delete value.load();
 }
 
 }  // namespace
@@ -55,6 +59,7 @@ TEST_CASE("Read only") {
     for (auto num_threads : {1, 2, 4, 8, 16}) {
         std::atomic value = new int{1023};
         RunReadOnly(num_threads, &value);
+        delete value.load();
     }
 }
 
