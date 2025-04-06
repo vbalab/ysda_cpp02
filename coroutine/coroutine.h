@@ -3,7 +3,8 @@
 #include <chrono>
 #include <coroutine>
 #include <functional>
-#include <queue>
+#include <algorithm>
+#include <vector>
 #include <thread>
 
 using TimePoint = std::chrono::system_clock::time_point;
@@ -110,7 +111,8 @@ class Scheduler {
 public:
     template <class... Args>
     void AddTask(auto&& task, Args&&... args) {
-        tasks_.push(Task{std::move(task(std::forward<Args>(args)...)), order_counter_++});
+        tasks_.push_back(Task{std::move(task(std::forward<Args>(args)...)), order_counter_++});
+        std::push_heap(tasks_.begin(), tasks_.end(), TaskComparator());
     }
 
     bool Step() {
@@ -118,8 +120,9 @@ public:
             return false;
         }
 
-        Task task = std::move(const_cast<Task&>(tasks_.top()));
-        tasks_.pop();
+        std::pop_heap(tasks_.begin(), tasks_.end(), TaskComparator());
+        Task task = std::move(tasks_.back());
+        tasks_.pop_back();
 
         if (task.coro.GetTimePoint() > std::chrono::system_clock::now()) {
             std::this_thread::sleep_until(task.coro.GetTimePoint());
@@ -128,7 +131,8 @@ public:
         task.coro.Resume();
 
         if (!task.coro.Done()) {
-            tasks_.push(std::move(task));
+            tasks_.push_back(std::move(task));
+            std::push_heap(tasks_.begin(), tasks_.end(), TaskComparator());
         }
 
         return true;
@@ -163,6 +167,6 @@ private:
         }
     };
 
-    std::priority_queue<Task, std::vector<Task>, TaskComparator> tasks_;
+    std::vector<Task> tasks_;
     size_t order_counter_ = 0;
 };
