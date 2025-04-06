@@ -118,7 +118,7 @@ public:
             return false;
         }
 
-        Task task = std::move(const_cast<Task&>(tasks_.top()));  // NOLINT
+        Task task = std::move(const_cast<Task&>(tasks_.top()));
         tasks_.pop();
 
         if (task.coro.GetTimePoint() > std::chrono::system_clock::now()) {
