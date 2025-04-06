@@ -4,6 +4,7 @@
 #include <coroutine>
 #include <functional>
 #include <queue>
+#include <thread>
 
 using TimePoint = std::chrono::system_clock::time_point;
 using Duration = std::chrono::system_clock::duration;
@@ -24,12 +25,15 @@ public:
     Coroutine(Coroutine&& other) : handle_{other.handle_} {
         other.handle_ = nullptr;
     }
+
     Coroutine& operator=(Coroutine&& other) {
         if (this != &other) {
             Clear();
+
             handle_ = other.handle_;
             other.handle_ = nullptr;
         }
+
         return *this;
     }
 
@@ -52,58 +56,81 @@ public:
         }
     }
 
+    TimePoint GetTimePoint() const;
+    bool IsDormant() const;
+
 private:
     Handle handle_;
-};
-
-struct Awaiter {
-    bool await_ready() {
-        return false;
-    }
-    void await_suspend(std::coroutine_handle<>) {
-    }
-    void await_resume() {
-    }
 };
 
 struct Promise {
     Coroutine get_return_object() {
         return Coroutine{Coroutine::Handle::from_promise(*this)};
     }
+
     std::suspend_always initial_suspend() {
+        time_point = std::chrono::system_clock::now();
+        dormant = true;
         return {};
     }
+
     std::suspend_always final_suspend() noexcept {
         return {};
     }
+
     void unhandled_exception() {
     }
+
     void return_void() {
     }
-    Awaiter await_transform(TimePoint) {
+
+    std::suspend_always await_transform(TimePoint tp) {
+        dormant = false;
+        time_point = tp;
         return {};
     }
-    Awaiter await_transform(Duration duration) {
+
+    std::suspend_always await_transform(Duration duration) {
         return await_transform(std::chrono::system_clock::now() + duration);
     }
+
+    TimePoint time_point;
+    bool dormant;
 };
+
+TimePoint Coroutine::GetTimePoint() const {
+    return handle_.promise().time_point;
+}
+
+bool Coroutine::IsDormant() const {
+    return handle_.promise().dormant;
+}
 
 class Scheduler {
 public:
     template <class... Args>
     void AddTask(auto&& task, Args&&... args) {
-        coroutines_.push(task(std::forward<Args>(args)...));
+        tasks_.push(Task{std::move(task(std::forward<Args>(args)...)), order_counter_++});
     }
 
     bool Step() {
-        if (coroutines_.empty()) {
+        if (tasks_.empty()) {
             return false;
         }
-        auto& c = coroutines_.front();
-        c.Resume();
-        if (c.Done()) {
-            coroutines_.pop();
+
+        Task task = std::move(const_cast<Task&>(tasks_.top()));  // NOLINT
+        tasks_.pop();
+
+        if (task.coro.GetTimePoint() > std::chrono::system_clock::now()) {
+            std::this_thread::sleep_until(task.coro.GetTimePoint());
         }
+
+        task.coro.Resume();
+
+        if (!task.coro.Done()) {
+            tasks_.push(std::move(task));
+        }
+
         return true;
     }
 
@@ -113,5 +140,29 @@ public:
     }
 
 private:
-    std::queue<Coroutine> coroutines_;
+    struct Task {
+        Coroutine coro;
+        size_t order;
+    };
+
+    struct TaskComparator {
+        bool operator()(const Task& left, const Task& right) const {
+            if (left.coro.IsDormant() && right.coro.IsDormant()) {
+                return left.order > right.order;
+            }
+
+            if (left.coro.IsDormant() != right.coro.IsDormant()) {
+                return !left.coro.IsDormant();
+            }
+
+            if (left.coro.GetTimePoint() == right.coro.GetTimePoint()) {
+                return left.order > right.order;
+            }
+
+            return left.coro.GetTimePoint() > right.coro.GetTimePoint();
+        }
+    };
+
+    std::priority_queue<Task, std::vector<Task>, TaskComparator> tasks_;
+    size_t order_counter_ = 0;
 };
