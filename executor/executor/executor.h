@@ -276,21 +276,23 @@ public:
         std::vector<FuturePtr<T>> all, std::chrono::system_clock::time_point deadline) {
         std::shared_ptr<std::vector<T>> results = std::make_shared<std::vector<T>>();
 
-        for (FuturePtr<T>& task : all) {
-            task->AddCallbackToSelf([results, deadline](std::shared_ptr<Task> finished_task) {
+        FuturePtr<std::vector<T>> task =
+            std::make_shared<Future<std::vector<T>>>([results] { return *results; });
+
+        for (FuturePtr<T>& part : all) {
+            part->AddCallbackToSelf([results, deadline, task](std::shared_ptr<Task> finished_task) {
                 if (finished_task->finish_time_ <= deadline) {
                     auto finished_future = std::static_pointer_cast<Future<T>>(finished_task);
 
                     try {
-                        results->push_back(finished_future->Get());
+                        T value = finished_future->Get();
+                        std::lock_guard<std::mutex> lock(task->mutex_);
+                        results->push_back(value);
                     } catch (const std::future_error&) {
                     }
                 }
             });
         }
-
-        FuturePtr<std::vector<T>> task =
-            std::make_shared<Future<std::vector<T>>>([results] { return *results; });
 
         task->SetTimeTrigger(deadline);
         Submit(task);
@@ -346,6 +348,8 @@ public:
     T Get() {
         return future_.get();
     }
+
+    std::mutex mutex_;
 
 private:
     std::function<T()> fn_;
