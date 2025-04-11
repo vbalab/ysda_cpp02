@@ -3,130 +3,132 @@
 #include <iostream>
 #include <mutex>
 
-void Task::AddCallbackToSelf(std::function<void(std::shared_ptr<Task>)> callback) {
-    std::lock_guard<std::mutex> lock(callback_mutex_);
+void Task::SetExecutor(Executor* executor) {
+    executor_ = executor;
+}
 
-    callbacks_.push_back(callback);
-
-    if (IsFinished()) {
-        FireCallback();
+void Task::EnqueueDependentTask(std::shared_ptr<Task> dependent_task,
+                                std::unique_lock<std::mutex>&) {
+    if (dependent_task->IsSubmitted()) {
+        // if segfault -> do try and then task->executor_->Enqueue(task);
+        executor_->Enqueue(dependent_task);
     }
 }
 
-void Task::AddCallbackToChild(std::function<void(std::shared_ptr<Task>)> callback) {
-    std::lock_guard<std::mutex> lock(callback_mutex_);
-
-    child_callbacks_.push_back(callback);
-
-    if (IsFinished()) {
-        FireTriggerCallback();
-        FireDependencyCallback();
+void Task::FireAfterFinishActions() {
+    for (auto& action : after_finish_actions_) {
+        action(shared_from_this());
     }
 }
 
-void Task::FireCallback() {
-    for (auto& callback : callbacks_) {
-        callback(shared_from_this());
+void Task::FireDependencyCallback() {
+    for (std::weak_ptr<Task> weak_dependent : dependents_) {
+        if (std::shared_ptr<Task> dependent = weak_dependent.lock()) {
+            std::unique_lock<std::mutex> lock(dependent->state_mutex_);
+
+            size_t remaining = dependent->n_active_dependencies_.fetch_sub(1) - 1;
+
+            if (remaining == 0) {
+                dependent->EnqueueDependentTask(dependent, lock);
+            }
+        }
     }
 }
 
 void Task::FireTriggerCallback() {
-    for (std::weak_ptr<Task> weak_child : trigger_dependents_) {
-        if (std::shared_ptr<Task> child = weak_child.lock()) {
+    for (std::weak_ptr<Task> weak_dependent : trigger_dependents_) {
+        if (std::shared_ptr<Task> dependent = weak_dependent.lock()) {
+            std::unique_lock<std::mutex> lock(dependent->state_mutex_);
 
-            if (!child->triggered_.exchange(true)) {
-                for (auto& callback : child->child_callbacks_) {
-                    callback(child);
-                }
+            if (!dependent->triggered_.exchange(true)) {
+                dependent->EnqueueDependentTask(dependent, lock);
             }
         }
     }
 }
-void Task::FireDependencyCallback() {
-    for (std::weak_ptr<Task> weak_child : dependents_) {
-        if (std::shared_ptr<Task> child = weak_child.lock()) {
-            size_t remaining = child->n_active_dependencies_.fetch_sub(1) - 1;
+void Task::AddDependency(std::shared_ptr<Task> dependency) {
+    std::unique_lock<std::mutex> dependency_lock(dependency->state_mutex_);
+    std::unique_lock<std::mutex> task_lock(state_mutex_);
 
-            if (remaining == 0) {
-                for (auto& callback : child->child_callbacks_) {
-                    callback(child);
-                }
-            }
+    n_active_dependencies_.fetch_add(1);
+    dependencies_.push_back(dependency);
+
+    if (dependency->IsFinished()) {
+        size_t remaining = n_active_dependencies_.fetch_sub(1) - 1;
+
+        if (remaining == 0) {
+            dependency->EnqueueDependentTask(shared_from_this(), task_lock);
         }
+    } else {
+        dependency->dependents_.push_back(shared_from_this());
     }
-}
-
-void Task::OnFinish() {
-    std::lock_guard<std::mutex> lock(callback_mutex_);
-
-    FireTriggerCallback();
-    FireDependencyCallback();
-    FireCallback();
-}
-
-void Task::WrappedRun() {
-    std::lock_guard<std::mutex> lock(run_mutex_);
-
-    if (IsFinished()) {
-        cv_.notify_all();
-        return;
-    }
-
-    try {
-        Run();
-        state_.store(TaskState::Completed);
-        // std::cerr << "TaskState::Completed\n";
-    } catch (...) {
-        error_ = std::current_exception();
-        state_.store(TaskState::Failed);
-        // std::cerr << "TaskState::Failed\n";
-    }
-
-    finish_time_ = std::chrono::system_clock::now();
-
-    OnFinish();
-    cv_.notify_all();
-}
-
-void Task::AddDependency(std::shared_ptr<Task> dep) {
-    std::lock_guard<std::mutex> lock(callback_mutex_);
-
-    ++n_active_dependencies_;
-    dependencies_.push_back(dep);
-
-    dep->AddDependent(shared_from_this());
 }
 
 void Task::AddTrigger(std::shared_ptr<Task> trigger) {
-    std::lock_guard<std::mutex> lock(callback_mutex_);
+    std::unique_lock<std::mutex> trigger_lock(trigger->state_mutex_);
+    std::unique_lock<std::mutex> task_lock(state_mutex_);
 
     triggers_.push_back(trigger);
 
-    trigger->AddTriggerDependent(shared_from_this());
-}
-
-void Task::AddDependent(std::shared_ptr<Task> child) {
-    std::lock_guard<std::mutex> lock(callback_mutex_);
-
-    dependents_.push_back(child);
-
-    if (IsFinished()) {
-        FireDependencyCallback();
+    if (trigger->IsFinished()) {
+        if (!triggered_.exchange(true)) {
+            trigger->EnqueueDependentTask(shared_from_this(), task_lock);
+        }
+    } else {
+        trigger->trigger_dependents_.push_back(shared_from_this());
     }
 }
 
-void Task::AddTriggerDependent(std::shared_ptr<Task> child) {
-    std::lock_guard<std::mutex> lock(callback_mutex_);
-
-    trigger_dependents_.push_back(child);
+void Task::AddPostAction(std::function<void(std::shared_ptr<Task>)> action) {
+    std::unique_lock<std::mutex> lock(state_mutex_);
 
     if (IsFinished()) {
-        FireTriggerCallback();
+        action(shared_from_this());
+    } else {
+        after_finish_actions_.push_back(action);
     }
 }
 
 void Task::SetTimeTrigger(std::chrono::system_clock::time_point at) {
     deadline_ = at;
+}
+
+void Task::OnFinish(std::unique_lock<std::mutex>&) {
+    FireTriggerCallback();
+    FireDependencyCallback();
+    FireAfterFinishActions();
+
+    cv_.notify_all();
+}
+
+void Task::WrappedRun() {
+    {
+        std::lock_guard<std::mutex> lock(run_mutex_);
+
+        if (IsFinished()) {
+            cv_.notify_all();
+            return;
+        }
+
+        try {
+            Run();
+            state_.store(TaskState::Completed);
+            // std::cerr << "TaskState::Completed\n";
+        } catch (...) {
+            error_ = std::current_exception();
+            state_.store(TaskState::Failed);
+            // std::cerr << "TaskState::Failed\n";
+        }
+
+        finish_time_ = std::chrono::system_clock::now();
+    }
+
+    std::unique_lock<std::mutex> state_lock(state_mutex_);
+    OnFinish(state_lock);
+}
+
+bool Task::IsSubmitted() {
+    return state_.load() == TaskState::Submitted;
 }
 
 bool Task::IsCompleted() {
@@ -142,7 +144,7 @@ bool Task::IsCanceled() {
 }
 
 bool Task::IsFinished() {
-    return state_.load() != TaskState::Pending;
+    return IsCompleted() || IsCanceled() || IsFailed();
 }
 
 std::exception_ptr Task::GetError() {
@@ -150,13 +152,18 @@ std::exception_ptr Task::GetError() {
 }
 
 void Task::Cancel() {
-    std::lock_guard<std::mutex> lock(run_mutex_);
+    std::unique_lock<std::mutex> lock(state_mutex_);
 
     // std::cerr << "Task::Cancel\n";
     state_.store(TaskState::Canceled);
 
-    OnFinish();
-    cv_.notify_all();
+    OnFinish(lock);
+}
+
+void Task::Cancel(std::unique_lock<std::mutex>& lock) {
+    state_.store(TaskState::Canceled);
+
+    OnFinish(lock);
 }
 
 void Task::Wait() {
@@ -173,7 +180,7 @@ TimePoint Task::GetDeadline() {
 template <typename T>
 template <typename U>
 void UnboundedBlockingQueue<T>::Push(U&& item) {
-    std::unique_lock lock(mutex_);
+    std::lock_guard lock(mutex_);
 
     if (closed_) {
         return;
@@ -241,7 +248,6 @@ ThreadPool::ThreadPool(uint32_t threads) : workers_(threads) {
 }
 
 void ThreadPool::Submit(std::shared_ptr<Task> task) {
-
     queue_.Push(task);
 }
 
@@ -326,17 +332,6 @@ Executor::TimedThreadRiver::TimedThreadRiver(Executor* executor) : executor_(exe
                     heap_.Push(task);
                 }
             }
-            // std::optional<std::shared_ptr<Task>> task = heap_.Pop();
-
-            // if (!task.has_value()) {
-            //     continue;
-            // }
-
-            // if (task.value()->GetDeadline() <= std::chrono::system_clock::now()) {
-            //     executor_->Enqueue(task.value());
-            // } else {
-            //     heap_.Push(task.value());
-            // }
         }
     });
 }
@@ -373,18 +368,19 @@ void Executor::EnqueueTimed(std::shared_ptr<Task> task) {
 }
 
 void Executor::Submit(std::shared_ptr<Task> task) {
-    // std::cerr << "Executor::Submit\n";
+    // std::cerr << "When submitted: " << task->state_ << '\n';
 
-    std::lock_guard<std::mutex> lock(task->callback_mutex_);
+    std::unique_lock<std::mutex> lock(task->state_mutex_);
 
-    task->AddCallbackToChild([this](std::shared_ptr<Task> task) {
-        if (!task->IsFinished()) {
-            this->Enqueue(task);
-        }
-    });
+    if (task->IsFinished()) {
+        return;
+    }
+
+    task->SetExecutor(this);
+    task->state_.store(TaskState::Submitted);
 
     if (closed_) {
-        task->Cancel();
+        task->Cancel(lock);
         return;
     }
 
@@ -393,18 +389,16 @@ void Executor::Submit(std::shared_ptr<Task> task) {
     TimePoint tp = task->deadline_;
 
     if (trigs == 0 && deps == 0 && tp == kMinTimePoint) {
+        // std::cerr << "pure task\n";
         Enqueue(task);
-
-        return;
-    }
-
-    if (tp > kMinTimePoint) {
+    } else if (tp > kMinTimePoint) {
         EnqueueTimed(task);
-    } else if (trigs > 0 && task->triggered_) {
+    } else if (trigs > 0 && task->triggered_.load()) {
         Enqueue(task);
     } else if (deps > 0 && task->n_active_dependencies_.load() == 0) {
         Enqueue(task);
     }
+    // std::cerr << "awaiting task\n";
 }
 
 void Executor::StartShutdown() {

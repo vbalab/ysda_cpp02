@@ -1,6 +1,5 @@
 #pragma once
 
-#include <iostream>
 #include <mutex>
 #include <queue>
 #include <future>
@@ -23,10 +22,28 @@ constexpr TimePoint kMinTimePoint = TimePoint::min();
 
 class Executor;
 
-enum class TaskState { Pending, Completed, Failed, Canceled };
+enum class TaskState { Pending, Submitted, Completed, Failed, Canceled };
+
+inline std::ostream& operator<<(std::ostream& os, TaskState state) {
+    switch (state) {
+        case TaskState::Pending:
+            return os << "Pending";
+        case TaskState::Submitted:
+            return os << "Submitted";
+        case TaskState::Completed:
+            return os << "Completed";
+        case TaskState::Failed:
+            return os << "Failed";
+        case TaskState::Canceled:
+            return os << "Canceled";
+        default:
+            return os << "---UNKNOWN---";
+    }
+}
 
 class Task : public std::enable_shared_from_this<Task> {
     friend Executor;
+    friend struct TimeComparator;
 
 public:
     virtual ~Task() {
@@ -34,29 +51,17 @@ public:
 
     virtual void Run() = 0;
 
-    void AddCallbackToSelf(std::function<void(std::shared_ptr<Task>)> callback);
-
-    void AddCallbackToChild(std::function<void(std::shared_ptr<Task>)> callback);
-
-    void FireCallback();
-
-    void FireTriggerCallback();
-
-    void FireDependencyCallback();
-
-    void OnFinish();
-
     void WrappedRun();
 
     void AddDependency(std::shared_ptr<Task> dep);
 
     void AddTrigger(std::shared_ptr<Task> trigger);
 
-    void AddDependent(std::shared_ptr<Task> child);
-
-    void AddTriggerDependent(std::shared_ptr<Task> child);
+    void AddPostAction(std::function<void(std::shared_ptr<Task>)> callback);
 
     void SetTimeTrigger(std::chrono::system_clock::time_point at);
+
+    bool IsSubmitted();
 
     bool IsCompleted();
 
@@ -72,33 +77,50 @@ public:
 
     void Wait();
 
+protected:
     TimePoint GetDeadline();
 
-protected:
-    std::atomic<TaskState> state_ = TaskState::Pending;
-    std::condition_variable cv_;
-    std::mutex run_mutex_;
+private:
+    void SetExecutor(Executor* executor);
+
+    void EnqueueDependentTask(std::shared_ptr<Task> dependent_task,
+                              std::unique_lock<std::mutex>& lock);
+
+    void Cancel(std::unique_lock<std::mutex>& lock);
+
+    void FireAfterFinishActions();
+
+    void FireDependencyCallback();
+
+    void FireTriggerCallback();
+
+    void OnFinish(std::unique_lock<std::mutex>& lock);
 
 private:
-    std::mutex callback_mutex_;
+    Executor* executor_;
 
+    std::mutex state_mutex_;
+    std::mutex run_mutex_;
+    std::condition_variable cv_;  // run_mutex_
+
+    std::atomic<TaskState> state_ = TaskState::Pending;
     std::exception_ptr error_;
 
-    std::atomic<size_t> n_active_dependencies_ = 0;
-    std::vector<std::weak_ptr<Task>> dependencies_;
+    std::atomic<size_t> n_active_dependencies_ = 0;  // guarded by state_mutex_
+    std::vector<std::weak_ptr<Task>> dependencies_;  // guarded by state_mutex_
 
-    std::atomic<bool> triggered_ = false;
-    std::vector<std::weak_ptr<Task>> triggers_;
+    std::atomic<bool> triggered_ = false;        // guarded by state_mutex_
+    std::vector<std::weak_ptr<Task>> triggers_;  // guarded by state_mutex_
 
-    TimePoint deadline_ = kMinTimePoint;
+    TimePoint deadline_ = kMinTimePoint;  // guarded by state_mutex_
 
-    std::vector<std::weak_ptr<Task>> dependents_;
-    std::vector<std::weak_ptr<Task>> trigger_dependents_;
+    std::vector<std::weak_ptr<Task>> dependents_;          // guarded by state_mutex_
+    std::vector<std::weak_ptr<Task>> trigger_dependents_;  // guarded by state_mutex_
 
-    std::vector<std::function<void(std::shared_ptr<Task>)>> callbacks_;
-    std::vector<std::function<void(std::shared_ptr<Task>)>> child_callbacks_;
+    std::vector<std::function<void(std::shared_ptr<Task>)>>
+        after_finish_actions_;  // guarded by state_mutex_
 
-    TimePoint finish_time_ = kMinTimePoint;
+    TimePoint finish_time_ = kMinTimePoint;  // guarded by run_mutex_
 };
 
 // Unbounded blocking multi-producers/multi-consumers (MPMC) queue
@@ -184,6 +206,26 @@ private:
 };
 
 class Executor {
+    friend Task;
+
+private:
+    class TimedThreadRiver {
+    public:
+        explicit TimedThreadRiver(Executor* executor);
+
+        void Submit(std::shared_ptr<Task> task);
+
+        void Stop();
+
+    private:
+        Executor* executor_;
+
+        UnboundedBlockingHeap<std::weak_ptr<Task>, TimeComparator> heap_;
+        std::thread worker_;
+
+        std::atomic<bool> closed_ = false;
+    };
+
 public:
     Executor(uint32_t threads);
 
@@ -205,7 +247,7 @@ public:
 
     template <class T>
     FuturePtr<T> Invoke(std::function<T()> fn) {
-        FuturePtr<T> task = std::make_shared<Future<T>>(fn);
+        FuturePtr<T> task = std::make_shared<Future<T>>(std::move(fn));
 
         Submit(task);
 
@@ -214,7 +256,7 @@ public:
 
     template <class Y, class T>
     FuturePtr<Y> Then(FuturePtr<T> input, std::function<Y()> fn) {
-        FuturePtr<Y> task = std::make_shared<Future<Y>>(fn);
+        FuturePtr<Y> task = std::make_shared<Future<Y>>(std::move(fn));
 
         task->AddDependency(input);
 
@@ -225,8 +267,6 @@ public:
 
     template <class T>
     FuturePtr<std::vector<T>> WhenAll(std::vector<FuturePtr<T>> all) {
-        std::this_thread::sleep_for(10ms);
-
         FuturePtr<std::vector<T>> task = std::make_shared<Future<std::vector<T>>>([all] {
             std::vector<T> results(all.size());
 
@@ -251,8 +291,10 @@ public:
         auto prom = std::make_shared<std::promise<T>>();
         auto fut = std::make_shared<std::future<T>>(prom->get_future());
 
+        std::this_thread::sleep_for(5ms);
+
         for (auto& trig : all) {
-            trig->AddCallbackToSelf([prom](std::shared_ptr<Task> finished_task) {
+            trig->AddPostAction([prom](std::shared_ptr<Task> finished_task) {
                 try {
                     prom->set_value(std::static_pointer_cast<Future<T>>(finished_task)->Get());
                 } catch (const std::future_error&) {
@@ -279,14 +321,16 @@ public:
         FuturePtr<std::vector<T>> task =
             std::make_shared<Future<std::vector<T>>>([results] { return *results; });
 
+        std::shared_ptr<std::mutex> mutex = std::make_shared<std::mutex>();
+
         for (FuturePtr<T>& part : all) {
-            part->AddCallbackToSelf([results, deadline, task](std::shared_ptr<Task> finished_task) {
+            part->AddPostAction([results, deadline, mutex](std::shared_ptr<Task> finished_task) {
                 if (finished_task->finish_time_ <= deadline) {
                     auto finished_future = std::static_pointer_cast<Future<T>>(finished_task);
 
                     try {
                         T value = finished_future->Get();
-                        std::lock_guard<std::mutex> lock(task->mutex_);
+                        std::lock_guard<std::mutex> lock(*mutex);
                         results->push_back(value);
                     } catch (const std::future_error&) {
                     }
@@ -301,32 +345,15 @@ public:
     }
 
 private:
-    class TimedThreadRiver {
-    public:
-        explicit TimedThreadRiver(Executor* executor);
-
-        void Submit(std::shared_ptr<Task> task);
-
-        void Stop();
-
-    private:
-        Executor* executor_;
-        UnboundedBlockingHeap<std::weak_ptr<Task>, TimeComparator> heap_;
-        // UnboundedBlockingHeap<std::shared_ptr<Task>, TimeComparator> heap_;
-        std::thread worker_;
-        std::atomic<bool> closed_ = false;
-    };
-
-private:
     void Enqueue(std::shared_ptr<Task> task);
 
     void EnqueueTimed(std::shared_ptr<Task> task);
 
 private:
-    std::atomic<bool> closed_ = false;
-
     ThreadPool ready_pool_;
     TimedThreadRiver timed_tasks_;
+
+    std::atomic<bool> closed_ = false;
 };
 
 std::shared_ptr<Executor> MakeThreadPoolExecutor(uint32_t threads);
@@ -348,8 +375,6 @@ public:
     T Get() {
         return future_.get();
     }
-
-    std::mutex mutex_;
 
 private:
     std::function<T()> fn_;
