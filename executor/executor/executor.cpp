@@ -375,6 +375,8 @@ void Executor::EnqueueTimed(std::shared_ptr<Task> task) {
 void Executor::Submit(std::shared_ptr<Task> task) {
     // std::cerr << "Executor::Submit\n";
 
+    std::lock_guard<std::mutex> lock(task->callback_mutex_);
+
     task->AddCallbackToChild([this](std::shared_ptr<Task> task) {
         if (!task->IsFinished()) {
             this->Enqueue(task);
@@ -385,8 +387,6 @@ void Executor::Submit(std::shared_ptr<Task> task) {
         task->Cancel();
         return;
     }
-
-    std::lock_guard<std::mutex> lock(task->callback_mutex_);
 
     size_t trigs = task->triggers_.size();
     size_t deps = task->dependencies_.size();
