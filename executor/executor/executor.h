@@ -75,7 +75,7 @@ public:
     TimePoint GetDeadline();
 
 protected:
-    TaskState state_{TaskState::Pending};
+    std::atomic<TaskState> state_ = TaskState::Pending;
     std::condition_variable cv_;
     std::mutex run_mutex_;
 

@@ -74,11 +74,11 @@ void Task::WrappedRun() {
 
     try {
         Run();
-        state_ = TaskState::Completed;
+        state_.store(TaskState::Completed);
         // std::cerr << "TaskState::Completed\n";
     } catch (...) {
         error_ = std::current_exception();
-        state_ = TaskState::Failed;
+        state_.store(TaskState::Failed);
         // std::cerr << "TaskState::Failed\n";
     }
 
@@ -130,19 +130,19 @@ void Task::SetTimeTrigger(std::chrono::system_clock::time_point at) {
 }
 
 bool Task::IsCompleted() {
-    return state_ == TaskState::Completed;
+    return state_.load() == TaskState::Completed;
 }
 
 bool Task::IsFailed() {
-    return state_ == TaskState::Failed;
+    return state_.load() == TaskState::Failed;
 }
 
 bool Task::IsCanceled() {
-    return state_ == TaskState::Canceled;
+    return state_.load() == TaskState::Canceled;
 }
 
 bool Task::IsFinished() {
-    return state_ != TaskState::Pending;
+    return state_.load() != TaskState::Pending;
 }
 
 std::exception_ptr Task::GetError() {
@@ -153,7 +153,7 @@ void Task::Cancel() {
     std::lock_guard<std::mutex> lock(run_mutex_);
 
     // std::cerr << "Task::Cancel\n";
-    state_ = TaskState::Canceled;
+    state_.store(TaskState::Canceled);
 
     OnFinish();
     cv_.notify_all();
