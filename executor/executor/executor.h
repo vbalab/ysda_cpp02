@@ -291,8 +291,6 @@ public:
         auto prom = std::make_shared<std::promise<T>>();
         auto fut = std::make_shared<std::future<T>>(prom->get_future());
 
-        std::this_thread::sleep_for(5ms);
-
         for (auto& trig : all) {
             trig->AddPostAction([prom](std::shared_ptr<Task> finished_task) {
                 try {
