@@ -1,5 +1,6 @@
 #include "executor.h"
 #include <memory>
+#include <mutex>
 
 void Task::SetExecutor(Executor* executor) {
     executor_ = executor;
@@ -28,6 +29,13 @@ void Task::FireDependencyCallback() {
             }
         }
     }
+    // for (std::shared_ptr<Task> dependent : dependents_) {
+    //     size_t remaining = dependent->n_active_dependencies_.fetch_sub(1) - 1;
+
+    //     if (remaining == 0) {
+    //         dependent->EnqueueDependentTask(dependent);
+    //     }
+    // }
 }
 
 void Task::FireTriggerCallback() {
@@ -366,7 +374,6 @@ void Executor::Submit(std::shared_ptr<Task> task) {
     }
 
     task->SetExecutor(this);
-    // Mark the task as submitted regardless.
     task->state_.store(TaskState::Submitted);
 
     if (closed_) {
@@ -374,7 +381,6 @@ void Executor::Submit(std::shared_ptr<Task> task) {
         return;
     }
 
-    // Recompute dependency state if there are dependencies.
     if (!task->dependencies_.empty()) {
         size_t unresolved = 0;
         for (auto& dep_weak : task->dependencies_) {
@@ -386,9 +392,7 @@ void Executor::Submit(std::shared_ptr<Task> task) {
         }
         task->n_active_dependencies_.store(unresolved);
 
-        // If all dependencies are already finished then we can run right away.
         if (unresolved == 0) {
-            // In case there is also a time trigger, we respect that.
             if (task->deadline_ > kMinTimePoint) {
                 EnqueueTimed(task);
             } else {
@@ -397,7 +401,6 @@ void Executor::Submit(std::shared_ptr<Task> task) {
             return;
         }
     } else if (!task->triggers_.empty()) {
-        // If triggers exist, run only if already triggered.
         if (task->triggered_.load()) {
             if (task->deadline_ > kMinTimePoint) {
                 EnqueueTimed(task);
@@ -407,7 +410,6 @@ void Executor::Submit(std::shared_ptr<Task> task) {
             return;
         }
     } else {
-        // No dependencies/triggers: ready to run immediately.
         if (task->deadline_ > kMinTimePoint) {
             EnqueueTimed(task);
         } else {
@@ -415,8 +417,6 @@ void Executor::Submit(std::shared_ptr<Task> task) {
         }
         return;
     }
-
-    // Otherwise, the task remains in the "awaiting" state.
 }
 
 void Executor::StartShutdown() {
