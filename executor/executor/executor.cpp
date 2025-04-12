@@ -43,8 +43,7 @@ void Task::FireTriggerCallback() {
 }
 
 void Task::AddDependency(std::shared_ptr<Task> dependency) {
-    std::unique_lock<std::mutex> dependency_lock(dependency->state_mutex_);
-    std::unique_lock<std::mutex> task_lock(state_mutex_);
+    std::scoped_lock lock(dependency->state_mutex_, state_mutex_);
 
     n_active_dependencies_.fetch_add(1);
     dependencies_.push_back(dependency);
@@ -61,8 +60,7 @@ void Task::AddDependency(std::shared_ptr<Task> dependency) {
 }
 
 void Task::AddTrigger(std::shared_ptr<Task> trigger) {
-    std::unique_lock<std::mutex> trigger_lock(trigger->state_mutex_);
-    std::unique_lock<std::mutex> task_lock(state_mutex_);
+    std::scoped_lock lock(trigger->state_mutex_, state_mutex_);
 
     triggers_.push_back(trigger);
 
@@ -361,8 +359,6 @@ void Executor::EnqueueTimed(std::shared_ptr<Task> task) {
 }
 
 void Executor::Submit(std::shared_ptr<Task> task) {
-    // std::cerr << "When submitted: " << task->state_ << '\n';
-
     std::unique_lock<std::mutex> lock(task->state_mutex_);
 
     if (task->IsFinished()) {
@@ -370,6 +366,7 @@ void Executor::Submit(std::shared_ptr<Task> task) {
     }
 
     task->SetExecutor(this);
+    // Mark the task as submitted regardless.
     task->state_.store(TaskState::Submitted);
 
     if (closed_) {
@@ -377,25 +374,49 @@ void Executor::Submit(std::shared_ptr<Task> task) {
         return;
     }
 
-    size_t trigs = task->triggers_.size();
-    size_t deps = task->dependencies_.size();
-    TimePoint tp = task->deadline_;
+    // Recompute dependency state if there are dependencies.
+    if (!task->dependencies_.empty()) {
+        size_t unresolved = 0;
+        for (auto& dep_weak : task->dependencies_) {
+            if (auto dep = dep_weak.lock()) {
+                if (!dep->IsFinished()) {
+                    ++unresolved;
+                }
+            }
+        }
+        task->n_active_dependencies_.store(unresolved);
 
-    if (trigs == 0 && deps == 0 && tp < std::chrono::system_clock::now()) {
-        // std::cerr << "pure task\n";
-        Enqueue(task);
-    } else if (tp > kMinTimePoint) {
-        // std::cerr << "time task\n";
-        EnqueueTimed(task);
-    } else if (trigs > 0 && task->triggered_.load()) {
-        // std::cerr << "trig task\n";
-        Enqueue(task);
-    } else if (deps > 0 && task->n_active_dependencies_.load() == 0) {
-        // std::cerr << "dep task\n";
-        Enqueue(task);
+        // If all dependencies are already finished then we can run right away.
+        if (unresolved == 0) {
+            // In case there is also a time trigger, we respect that.
+            if (task->deadline_ > kMinTimePoint) {
+                EnqueueTimed(task);
+            } else {
+                Enqueue(task);
+            }
+            return;
+        }
+    } else if (!task->triggers_.empty()) {
+        // If triggers exist, run only if already triggered.
+        if (task->triggered_.load()) {
+            if (task->deadline_ > kMinTimePoint) {
+                EnqueueTimed(task);
+            } else {
+                Enqueue(task);
+            }
+            return;
+        }
     } else {
-        // std::cerr << "awaiting task\n";
+        // No dependencies/triggers: ready to run immediately.
+        if (task->deadline_ > kMinTimePoint) {
+            EnqueueTimed(task);
+        } else {
+            Enqueue(task);
+        }
+        return;
     }
+
+    // Otherwise, the task remains in the "awaiting" state.
 }
 
 void Executor::StartShutdown() {
