@@ -6,8 +6,7 @@ void Task::SetExecutor(Executor* executor) {
     executor_ = executor;
 }
 
-void Task::EnqueueDependentTask(std::shared_ptr<Task> dependent_task,
-                                std::unique_lock<std::mutex>&) {
+void Task::EnqueueDependentTask(std::shared_ptr<Task> dependent_task) {
     if (dependent_task->IsSubmitted()) {
         // if segfault -> do try and then task->executor_->Enqueue(task);
         executor_->Enqueue(dependent_task);
@@ -22,14 +21,10 @@ void Task::FireAfterFinishActions() {
 
 void Task::FireDependencyCallback() {
     for (std::shared_ptr<Task> dependent : dependents_) {
-        // std::unique_lock<std::mutex> lock(dependent->state_mutex_);
-
         size_t remaining = dependent->n_active_dependencies_.fetch_sub(1) - 1;
 
         if (remaining == 0) {
-            std::mutex m;
-            std::unique_lock<std::mutex> lock(m);
-            dependent->EnqueueDependentTask(dependent, lock);
+            dependent->EnqueueDependentTask(dependent);
         }
     }
 }
@@ -40,7 +35,7 @@ void Task::FireTriggerCallback() {
             std::unique_lock<std::mutex> lock(dependent->state_mutex_);
 
             if (!dependent->triggered_.exchange(true)) {
-                dependent->EnqueueDependentTask(dependent, lock);
+                dependent->EnqueueDependentTask(dependent);
             }
         }
     }
@@ -57,7 +52,7 @@ void Task::AddDependency(std::shared_ptr<Task> dependency) {
         size_t remaining = n_active_dependencies_.fetch_sub(1) - 1;
 
         if (remaining == 0) {
-            EnqueueDependentTask(shared_from_this(), task_lock);
+            EnqueueDependentTask(shared_from_this());
         }
     } else {
         dependency->dependents_.push_back(shared_from_this());
@@ -72,7 +67,7 @@ void Task::AddTrigger(std::shared_ptr<Task> trigger) {
 
     if (trigger->IsFinished()) {
         if (!triggered_.exchange(true)) {
-            EnqueueDependentTask(shared_from_this(), task_lock);
+            EnqueueDependentTask(shared_from_this());
         }
     } else {
         trigger->trigger_dependents_.push_back(shared_from_this());

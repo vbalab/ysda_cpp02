@@ -82,8 +82,7 @@ protected:
 private:
     void SetExecutor(Executor* executor);
 
-    void EnqueueDependentTask(std::shared_ptr<Task> dependent_task,
-                              std::unique_lock<std::mutex>& lock);
+    void EnqueueDependentTask(std::shared_ptr<Task> dependent_task);
 
     void Cancel(std::unique_lock<std::mutex>& lock);
 
