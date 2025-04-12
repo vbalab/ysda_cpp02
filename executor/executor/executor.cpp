@@ -1,7 +1,6 @@
 #include "executor.h"
 
 #include <iostream>
-#include <mutex>
 
 void Task::SetExecutor(Executor* executor) {
     executor_ = executor;
@@ -22,15 +21,15 @@ void Task::FireAfterFinishActions() {
 }
 
 void Task::FireDependencyCallback() {
-    for (std::weak_ptr<Task> weak_dependent : dependents_) {
-        if (std::shared_ptr<Task> dependent = weak_dependent.lock()) {
-            std::unique_lock<std::mutex> lock(dependent->state_mutex_);
+    for (std::shared_ptr<Task> dependent : dependents_) {
+        // std::unique_lock<std::mutex> lock(dependent->state_mutex_);
 
-            size_t remaining = dependent->n_active_dependencies_.fetch_sub(1) - 1;
+        size_t remaining = dependent->n_active_dependencies_.fetch_sub(1) - 1;
 
-            if (remaining == 0) {
-                dependent->EnqueueDependentTask(dependent, lock);
-            }
+        if (remaining == 0) {
+            std::mutex m;
+            std::unique_lock<std::mutex> lock(m);
+            dependent->EnqueueDependentTask(dependent, lock);
         }
     }
 }
@@ -46,6 +45,7 @@ void Task::FireTriggerCallback() {
         }
     }
 }
+
 void Task::AddDependency(std::shared_ptr<Task> dependency) {
     std::unique_lock<std::mutex> dependency_lock(dependency->state_mutex_);
     std::unique_lock<std::mutex> task_lock(state_mutex_);
@@ -57,7 +57,7 @@ void Task::AddDependency(std::shared_ptr<Task> dependency) {
         size_t remaining = n_active_dependencies_.fetch_sub(1) - 1;
 
         if (remaining == 0) {
-            dependency->EnqueueDependentTask(shared_from_this(), task_lock);
+            EnqueueDependentTask(shared_from_this(), task_lock);
         }
     } else {
         dependency->dependents_.push_back(shared_from_this());
@@ -72,7 +72,7 @@ void Task::AddTrigger(std::shared_ptr<Task> trigger) {
 
     if (trigger->IsFinished()) {
         if (!triggered_.exchange(true)) {
-            trigger->EnqueueDependentTask(shared_from_this(), task_lock);
+            EnqueueDependentTask(shared_from_this(), task_lock);
         }
     } else {
         trigger->trigger_dependents_.push_back(shared_from_this());
@@ -106,6 +106,7 @@ void Task::WrappedRun() {
         std::lock_guard<std::mutex> lock(run_mutex_);
 
         if (IsFinished()) {
+            // std::cerr << "Went on Task::WrappedRun(), but already Task::Finished\n";
             cv_.notify_all();
             return;
         }
@@ -154,7 +155,7 @@ std::exception_ptr Task::GetError() {
 void Task::Cancel() {
     std::unique_lock<std::mutex> lock(state_mutex_);
 
-    // std::cerr << "Task::Cancel\n";
+    // std::cerr << "Task::Canceled\n";
     state_.store(TaskState::Canceled);
 
     OnFinish(lock);
@@ -233,15 +234,13 @@ ThreadPool::ThreadPool(uint32_t threads) : workers_(threads) {
     for (std::thread& worker : workers_) {
         worker = std::thread([this] {
             while (!closed_.load() || !queue_.Empty()) {
-                std::optional<std::weak_ptr<Task>> task_weak = queue_.Pop();
+                std::optional<std::shared_ptr<Task>> task = queue_.Pop();
 
-                if (!task_weak.has_value()) {
+                if (!task.has_value()) {
                     continue;
                 }
 
-                if (auto task = task_weak.value().lock()) {
-                    task->WrappedRun();
-                }
+                task.value()->WrappedRun();
             }
         });
     }
@@ -319,18 +318,16 @@ bool UnboundedBlockingHeap<T, Comparator>::Empty() {
 Executor::TimedThreadRiver::TimedThreadRiver(Executor* executor) : executor_(executor) {
     worker_ = std::thread([this] {
         while (!closed_.load() || !heap_.Empty()) {
-            std::optional<std::weak_ptr<Task>> task_weak = heap_.Pop();
+            std::optional<std::shared_ptr<Task>> task = heap_.Pop();
 
-            if (!task_weak.has_value()) {
+            if (!task.has_value()) {
                 continue;
             }
 
-            if (auto task = task_weak.value().lock()) {
-                if (task->GetDeadline() <= std::chrono::system_clock::now()) {
-                    executor_->Enqueue(task);
-                } else {
-                    heap_.Push(task);
-                }
+            if (task.value()->GetDeadline() <= std::chrono::system_clock::now()) {
+                executor_->Enqueue(task.value());
+            } else {
+                heap_.Push(task.value());
             }
         }
     });
@@ -392,13 +389,17 @@ void Executor::Submit(std::shared_ptr<Task> task) {
         // std::cerr << "pure task\n";
         Enqueue(task);
     } else if (tp > kMinTimePoint) {
+        // std::cerr << "time task\n";
         EnqueueTimed(task);
     } else if (trigs > 0 && task->triggered_.load()) {
+        // std::cerr << "trig task\n";
         Enqueue(task);
     } else if (deps > 0 && task->n_active_dependencies_.load() == 0) {
+        // std::cerr << "dep task\n";
         Enqueue(task);
+    } else {
+        // std::cerr << "awaiting task\n";
     }
-    // std::cerr << "awaiting task\n";
 }
 
 void Executor::StartShutdown() {

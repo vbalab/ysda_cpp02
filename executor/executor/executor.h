@@ -15,7 +15,6 @@
 #include <functional>
 #include <condition_variable>
 
-using namespace std::chrono_literals;
 using TimePoint = std::chrono::system_clock::time_point;
 
 constexpr TimePoint kMinTimePoint = TimePoint::min();
@@ -114,7 +113,7 @@ private:
 
     TimePoint deadline_ = kMinTimePoint;  // guarded by state_mutex_
 
-    std::vector<std::weak_ptr<Task>> dependents_;          // guarded by state_mutex_
+    std::vector<std::shared_ptr<Task>> dependents_;        // guarded by state_mutex_
     std::vector<std::weak_ptr<Task>> trigger_dependents_;  // guarded by state_mutex_
 
     std::vector<std::function<void(std::shared_ptr<Task>)>>
@@ -174,11 +173,8 @@ private:
 };
 
 struct TimeComparator {
-    bool operator()(const std::weak_ptr<Task>& left, const std::weak_ptr<Task>& right) {
-        std::shared_ptr<Task> ll = left.lock();
-        std::shared_ptr<Task> rr = right.lock();
-
-        return ll->GetDeadline() > rr->GetDeadline();
+    bool operator()(const std::shared_ptr<Task>& left, const std::shared_ptr<Task>& right) {
+        return left->GetDeadline() > right->GetDeadline();
     }
 };
 
@@ -200,7 +196,7 @@ public:
     void Stop();
 
 private:
-    UnboundedBlockingQueue<std::weak_ptr<Task>> queue_;
+    UnboundedBlockingQueue<std::shared_ptr<Task>> queue_;
     std::vector<std::thread> workers_;
     std::atomic<bool> closed_ = false;
 };
@@ -220,7 +216,7 @@ private:
     private:
         Executor* executor_;
 
-        UnboundedBlockingHeap<std::weak_ptr<Task>, TimeComparator> heap_;
+        UnboundedBlockingHeap<std::shared_ptr<Task>, TimeComparator> heap_;
         std::thread worker_;
 
         std::atomic<bool> closed_ = false;
@@ -280,6 +276,16 @@ public:
         for (auto& dep : all) {
             task->AddDependency(dep);
         }
+
+        task->AddPostAction([all](std::shared_ptr<Task> finished_task) {
+            if (finished_task->IsCanceled()) {
+                for (auto& dependent : all) {
+                    if (!dependent->IsFinished()) {
+                        dependent->Cancel();
+                    }
+                }
+            }
+        });
 
         Submit(task);
 
