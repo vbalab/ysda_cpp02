@@ -1,7 +1,5 @@
 #include "executor.h"
 
-#include <iostream>
-
 void Task::SetExecutor(Executor* executor) {
     executor_ = executor;
 }
