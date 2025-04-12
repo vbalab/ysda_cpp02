@@ -277,11 +277,13 @@ public:
 
         task->AddPostAction([all](std::shared_ptr<Task> finished_task) {
             if (finished_task->IsCanceled()) {
-                for (auto& dependent : all) {
-                    if (!dependent->IsFinished()) {
-                        dependent->Cancel();
+                std::thread([all]() {
+                    for (auto& dependent : all) {
+                        if (!dependent->IsFinished()) {
+                            dependent->Cancel();
+                        }
                     }
-                }
+                }).detach();
             }
         });
 
