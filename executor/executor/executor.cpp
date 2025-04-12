@@ -381,7 +381,7 @@ void Executor::Submit(std::shared_ptr<Task> task) {
     size_t deps = task->dependencies_.size();
     TimePoint tp = task->deadline_;
 
-    if (trigs == 0 && deps == 0 && tp == kMinTimePoint) {
+    if (trigs == 0 && deps == 0 && tp < std::chrono::system_clock::now()) {
         // std::cerr << "pure task\n";
         Enqueue(task);
     } else if (tp > kMinTimePoint) {
