@@ -104,21 +104,20 @@ private:
     std::atomic<TaskState> state_ = TaskState::Pending;
     std::exception_ptr error_;
 
-    std::atomic<size_t> n_active_dependencies_ = 0;  // guarded by state_mutex_
-    std::vector<std::weak_ptr<Task>> dependencies_;  // guarded by state_mutex_
+    std::atomic<size_t> n_active_dependencies_ = 0;
+    std::vector<std::weak_ptr<Task>> dependencies_;
 
-    std::atomic<bool> triggered_ = false;        // guarded by state_mutex_
-    std::vector<std::weak_ptr<Task>> triggers_;  // guarded by state_mutex_
+    std::atomic<bool> triggered_ = false;
+    std::vector<std::weak_ptr<Task>> triggers_;
 
-    TimePoint deadline_ = kMinTimePoint;  // guarded by state_mutex_
+    TimePoint deadline_ = kMinTimePoint;
 
-    std::vector<std::shared_ptr<Task>> dependents_;        // guarded by state_mutex_
-    std::vector<std::weak_ptr<Task>> trigger_dependents_;  // guarded by state_mutex_
+    std::vector<std::weak_ptr<Task>> dependents_;
+    std::vector<std::weak_ptr<Task>> trigger_dependents_;
 
-    std::vector<std::function<void(std::shared_ptr<Task>)>>
-        after_finish_actions_;  // guarded by state_mutex_
+    std::vector<std::function<void(std::shared_ptr<Task>)>> after_finish_actions_;
 
-    TimePoint finish_time_ = kMinTimePoint;  // guarded by run_mutex_
+    TimePoint finish_time_ = kMinTimePoint;
 };
 
 // Unbounded blocking multi-producers/multi-consumers (MPMC) queue

@@ -1,4 +1,5 @@
 #include "executor.h"
+#include <memory>
 
 void Task::SetExecutor(Executor* executor) {
     executor_ = executor;
@@ -18,11 +19,13 @@ void Task::FireAfterFinishActions() {
 }
 
 void Task::FireDependencyCallback() {
-    for (std::shared_ptr<Task> dependent : dependents_) {
-        size_t remaining = dependent->n_active_dependencies_.fetch_sub(1) - 1;
+    for (std::weak_ptr<Task> weak_dependent : dependents_) {
+        if (std::shared_ptr<Task> dependent = weak_dependent.lock()) {
+            size_t remaining = dependent->n_active_dependencies_.fetch_sub(1) - 1;
 
-        if (remaining == 0) {
-            dependent->EnqueueDependentTask(dependent);
+            if (remaining == 0) {
+                dependent->EnqueueDependentTask(dependent);
+            }
         }
     }
 }
