@@ -8,7 +8,6 @@ void Task::SetExecutor(Executor* executor) {
 
 void Task::EnqueueDependentTask(std::shared_ptr<Task> dependent_task) {
     if (dependent_task->IsSubmitted()) {
-        // if segfault -> do try and then task->executor_->Enqueue(task);
         executor_->Enqueue(dependent_task);
     }
 }
@@ -29,13 +28,6 @@ void Task::FireDependencyCallback() {
             }
         }
     }
-    // for (std::shared_ptr<Task> dependent : dependents_) {
-    //     size_t remaining = dependent->n_active_dependencies_.fetch_sub(1) - 1;
-
-    //     if (remaining == 0) {
-    //         dependent->EnqueueDependentTask(dependent);
-    //     }
-    // }
 }
 
 void Task::FireTriggerCallback() {
@@ -369,6 +361,7 @@ void Executor::EnqueueTimed(std::shared_ptr<Task> task) {
 void Executor::Submit(std::shared_ptr<Task> task) {
     std::unique_lock<std::mutex> lock(task->state_mutex_);
 
+    // std::cerr << "When submitted: " << task->state_ << '\n';
     if (task->IsFinished()) {
         return;
     }
@@ -381,41 +374,24 @@ void Executor::Submit(std::shared_ptr<Task> task) {
         return;
     }
 
-    if (!task->dependencies_.empty()) {
-        size_t unresolved = 0;
-        for (auto& dep_weak : task->dependencies_) {
-            if (auto dep = dep_weak.lock()) {
-                if (!dep->IsFinished()) {
-                    ++unresolved;
-                }
-            }
-        }
-        task->n_active_dependencies_.store(unresolved);
+    size_t trigs = task->triggers_.size();
+    size_t deps = task->dependencies_.size();
+    TimePoint tp = task->deadline_;
 
-        if (unresolved == 0) {
-            if (task->deadline_ > kMinTimePoint) {
-                EnqueueTimed(task);
-            } else {
-                Enqueue(task);
-            }
-            return;
-        }
-    } else if (!task->triggers_.empty()) {
-        if (task->triggered_.load()) {
-            if (task->deadline_ > kMinTimePoint) {
-                EnqueueTimed(task);
-            } else {
-                Enqueue(task);
-            }
-            return;
-        }
+    if (trigs == 0 && deps == 0 && tp < std::chrono::system_clock::now()) {
+        // std::cerr << "pure task\n";
+        Enqueue(task);
+    } else if (tp > kMinTimePoint) {
+        // std::cerr << "time task\n";
+        EnqueueTimed(task);
+    } else if (trigs > 0 && task->triggered_.load()) {
+        // std::cerr << "trig task\n";
+        Enqueue(task);
+    } else if (deps > 0 && task->n_active_dependencies_.load() == 0) {
+        // std::cerr << "dep task\n";
+        Enqueue(task);
     } else {
-        if (task->deadline_ > kMinTimePoint) {
-            EnqueueTimed(task);
-        } else {
-            Enqueue(task);
-        }
-        return;
+        // std::cerr << "awaiting task\n";
     }
 }
 

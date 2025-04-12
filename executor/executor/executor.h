@@ -112,7 +112,6 @@ private:
 
     TimePoint deadline_ = kMinTimePoint;
 
-    // std::vector<std::shared_ptr<Task>> dependents_;
     std::vector<std::weak_ptr<Task>> dependents_;
     std::vector<std::weak_ptr<Task>> trigger_dependents_;
 
