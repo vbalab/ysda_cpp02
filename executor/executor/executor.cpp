@@ -28,13 +28,6 @@ void Task::FireDependencyCallback() {
             }
         }
     }
-    // for (std::shared_ptr<Task> dependent : dependents_) {
-    //     size_t remaining = dependent->n_active_dependencies_.fetch_sub(1) - 1;
-
-    //     if (remaining == 0) {
-    //         dependent->EnqueueDependentTask(dependent);
-    //     }
-    // }
 }
 
 void Task::FireTriggerCallback() {

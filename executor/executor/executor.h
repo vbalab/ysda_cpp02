@@ -105,7 +105,6 @@ private:
     std::exception_ptr error_;
 
     std::atomic<size_t> n_active_dependencies_ = 0;
-    // std::vector<std::weak_ptr<Task>> dependencies_;
     std::vector<std::shared_ptr<Task>> dependencies_;
 
     std::atomic<bool> triggered_ = false;
