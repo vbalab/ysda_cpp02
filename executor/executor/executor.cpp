@@ -43,8 +43,8 @@ void Task::FireTriggerCallback() {
 }
 
 void Task::AddDependency(std::shared_ptr<Task> dependency) {
-    std::unique_lock<std::mutex> dependency_lock(dependency->state_mutex_);
     std::unique_lock<std::mutex> task_lock(state_mutex_);
+    std::unique_lock<std::mutex> dependency_lock(dependency->state_mutex_);
 
     n_active_dependencies_.fetch_add(1);
     dependencies_.push_back(dependency);
@@ -61,8 +61,8 @@ void Task::AddDependency(std::shared_ptr<Task> dependency) {
 }
 
 void Task::AddTrigger(std::shared_ptr<Task> trigger) {
-    std::unique_lock<std::mutex> trigger_lock(trigger->state_mutex_);
     std::unique_lock<std::mutex> task_lock(state_mutex_);
+    std::unique_lock<std::mutex> trigger_lock(trigger->state_mutex_);
 
     triggers_.push_back(trigger);
 
