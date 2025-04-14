@@ -21,3 +21,4 @@ CppProperties.json
 .vs/
 .DS_Store
 tools/folly
+*old_executor*
