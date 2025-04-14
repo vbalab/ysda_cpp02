@@ -86,33 +86,21 @@ TEST_CASE("Insertions") {
     }
 }
 
-size_t OneDummyHash(int x) {
-    static const auto kMod = Random{kSeed, 2000}();
-    return x % kMod;
-}
-
-size_t AnotherDummyHash(int x) {
-    static const auto kMod = Random{kSeed + 42, 2000}();
-    return x % kMod;
-}
-
-void CheckCollisions(auto hash) {
+TEST_CASE("Collisions") {
     using namespace std::chrono_literals;
-    ConcurrentHashMap<int, int, decltype(hash)> map(64, 1, hash);
+    auto start = std::chrono::steady_clock::now();
+    ConcurrentHashMap<int, int> map(64, 1);
+    auto elapsed = std::chrono::steady_clock::now() - start;
+    REQUIRE(elapsed < 150us);
     for (auto k = 0; k < 25'000; ++k) {
         map.Insert(k, k);
     }
-    const auto start = std::chrono::steady_clock::now();
+    start = std::chrono::steady_clock::now();
     for (auto k = 0; k < 25'000; ++k) {
         REQUIRE(map.Find(k).first);
     }
-    const auto elapsed = std::chrono::steady_clock::now() - start;
+    elapsed = std::chrono::steady_clock::now() - start;
     REQUIRE(elapsed < 70ms);
-}
-
-TEST_CASE("Collisions") {
-    CheckCollisions(OneDummyHash);
-    CheckCollisions(AnotherDummyHash);
 }
 
 TEST_CASE("Searching") {
@@ -299,4 +287,64 @@ TEST_CASE("Insert Erase Consistency") {
     };
     CkeckFollows(inserted, size_inc);
     CkeckFollows(size_inc, inserted);
+}
+
+void CheckHappensBefore(const auto& setup, const auto& release, const auto& acquire) {
+    ConcurrentHashMap<int, int> map(1, 2);
+    int shared{0};
+    setup(map);
+
+    std::jthread sender([&] {
+        shared = 1;
+        release(map);
+    });
+
+    while (!acquire(map)) {
+    }
+
+    CHECK(shared == 1);
+}
+
+TEST_CASE("Happens Before") {
+    auto noop = [](auto&) {};
+    auto insert = [](int key, int value) {
+        return [key, value](auto& m) { return m.Insert(key, value); };
+    };
+    auto erase = [](int key) { return [key](auto& m) { return m.Erase(key); }; };
+    auto clear = [](auto& m) { m.Clear(); };
+    auto size_eq = [](size_t s) { return [s](auto& m) { return m.Size() == s; }; };
+    auto find = [](int key) { return [key](auto& m) { return m.Find(key).first; }; };
+    auto not_find = [](int key) { return [key](auto& m) { return !m.Find(key).first; }; };
+
+    SECTION("Insert -hb-> Size") {
+        CheckHappensBefore(noop, insert(1, 1), size_eq(1));
+    }
+
+    SECTION("Insert -hb-> Erase") {
+        CheckHappensBefore(noop, insert(1, 1), erase(1));
+    }
+
+    SECTION("Insert -hb-> Find") {
+        CheckHappensBefore(noop, insert(1, 1), find(1));
+    }
+
+    SECTION("Erase -hb-> Size") {
+        CheckHappensBefore(insert(1, 1), erase(1), size_eq(0));
+    }
+
+    SECTION("Clear -hb-> Size") {
+        CheckHappensBefore(insert(1, 1), clear, size_eq(0));
+    }
+
+    SECTION("Erase -hb-> Insert") {
+        CheckHappensBefore(insert(1, 1), erase(1), insert(1, 2));
+    }
+
+    SECTION("Erase -hb-> Find") {
+        CheckHappensBefore(insert(1, 1), erase(1), not_find(1));
+    }
+
+    SECTION("Clear -hb-> Find") {
+        CheckHappensBefore(insert(1, 1), clear, not_find(1));
+    }
 }

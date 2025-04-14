@@ -171,3 +171,28 @@ TEST_CASE("Stress") {
     std::iota(answer.begin(), answer.end(), 0);
     REQUIRE(result == answer);
 }
+
+TEST_CASE("One element and two threads") {
+    const auto start = kNow();
+
+    TimerQueue<int> queue;
+    queue.Add(start + 20ms, 1);
+
+    std::atomic_int sum;
+
+    std::jthread t1{[&] { sum.fetch_add(queue.Pop()); }};
+    std::jthread t2{[&] { sum.fetch_add(queue.Pop()); }};
+
+    std::this_thread::sleep_until(start + 10ms);
+    REQUIRE(sum.load() == 0);
+
+    queue.Add(start + 40ms, 2);
+    std::this_thread::sleep_until(start + 30ms);
+    REQUIRE(sum.load() == 1);
+
+    t1.join();
+    t2.join();
+
+    REQUIRE(kNow() < start + 50ms);
+    REQUIRE(sum.load() == 3);
+}
