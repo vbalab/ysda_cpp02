@@ -10,9 +10,8 @@
 #include "cactus/io/view.h"
 #include "cactus/net/net.h"
 
-std::string Fanout(const cactus::SocketAddress& address) {
-    auto conn = cactus::DialTCP(address);
-
+uint64_t FanoutOfNormalHumanBeing(std::unique_ptr<cactus::IConn>& conn,
+                                  const cactus::SocketAddress& address) {
     uint64_t n;
     conn->ReadFull(cactus::View(n));
 
@@ -41,5 +40,11 @@ std::string Fanout(const cactus::SocketAddress& address) {
 
     uint64_t answer = std::reduce(std::begin(secrets), std::end(secrets), 0ul);
 
-    return "sum is " + std::to_string(answer);
+    return answer;
+}
+
+std::string Fanout(const cactus::SocketAddress& address) {
+    auto conn = cactus::DialTCP(address);
+
+    return "sum is " + std::to_string(FanoutOfNormalHumanBeing(conn, address));
 }
