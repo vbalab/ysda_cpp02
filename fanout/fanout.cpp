@@ -1,5 +1,4 @@
 #include <array>
-#include <iostream>
 #include <vector>
 #include <memory>
 #include <string>
@@ -37,7 +36,7 @@ std::string Fanout(const cactus::SocketAddress& address) {
     std::vector<uint64_t> secrets(n);
     for (size_t i = 0; i < n; ++i) {
         connections[i]->ReadFull(cactus::View(secrets[i]));
-        std::cerr << secrets[i] << '\n';
+        // std::cerr << secrets[i] << '\n';
     }
 
     uint64_t answer = std::reduce(std::begin(secrets), std::end(secrets), 0ul);
