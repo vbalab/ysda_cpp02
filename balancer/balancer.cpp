@@ -1,4 +1,4 @@
-// #include <iostream>
+#include <iostream>
 #include <memory>
 #include <optional>
 #include <system_error>
@@ -8,6 +8,7 @@
 #include "cactus/core/exceptions.h"
 #include "cactus/core/fiber.h"
 #include "cactus/core/group.h"
+#include "cactus/core/scheduler.h"
 #include "cactus/net/address.h"
 #include "cactus/sync/mutex.h"
 
@@ -21,6 +22,10 @@ public:
     Heap() = default;
 
     explicit Heap(const std::vector<T>& values) : data_(values) {
+        std::make_heap(data_.begin(), data_.end(), comp_);
+    }
+
+    void ReHeapify() {
         std::make_heap(data_.begin(), data_.end(), comp_);
     }
 
@@ -67,18 +72,11 @@ void ServeProxyFromTo(std::shared_ptr<cactus::IConn> from, std::shared_ptr<cactu
     size_t size = 1;
 
     while (size > 0) {
-        // std::cerr << "Runs: " << from->RemoteAddress() << " to "
-        // << to->RemoteAddress() << "\n";
-
         buf.resize(1024);
-        // std::cerr << "BEFORE: size = from->Read(cactus::View(buf));\n";
         size = from->Read(cactus::View(buf));
-        // std::cerr << "AFTER: size = from->Read(cactus::View(buf));\n";
         buf.resize(size);
 
-        // std::cerr << "BEFORE: to->Write(cactus::View(buf));\n";
         to->Write(cactus::View(buf));  // skips if size==0;
-        // std::cerr << "AFTER: to->Write(cactus::View(buf));\n";
     }
 
     to->CloseWrite();
@@ -115,12 +113,14 @@ struct BackendConn {
 
         load.fetch_add(1);
         group.Spawn([client_conn, server_conn = opt.value(), this] {
+            // std::cerr << "client_conn to server_conn: " << client_conn->RemoteAddress() << " to "
+            //           << server_conn->RemoteAddress() << "\n\n";
             ServeAsProxy(client_conn, server_conn);
 
             load.fetch_sub(1);
             client_conn->Close();
             server_conn->Close();
-            // std::cerr << "THE END OF ServeAsProxy of " << client_conn->RemoteAddress() << " to "
+            // std::cerr << ">> End of ServeAsProxy: " << client_conn->RemoteAddress() << " to"
             //           << server_conn->RemoteAddress() << "\n\n";
         });
     }
@@ -193,7 +193,7 @@ public:
             while (true) {
                 std::shared_ptr<cactus::IConn> client = lsn_->Accept();
 
-                ProcessClientConnection(client);
+                group_.Spawn([client, this] { ProcessClientConnection(client); });
             }
         });
     }
@@ -204,18 +204,15 @@ public:
 
 private:
     void ProcessClientConnection(std::shared_ptr<cactus::IConn> client) {
-        // cactus::SleepFor(50ms);
+        cactus::SleepFor(10ms);
         cactus::MutexGuard lock(mutex_);
+        conns_.ReHeapify();
 
         bool success = false;
 
         while (!success) {
             if (conns_.Empty()) {
-                // std::cerr << "No backend server to use\n";
-
                 client->Close();
-                throw std::system_error();
-
                 return;
             }
 
@@ -224,17 +221,10 @@ private:
 
             backend->AddConnection(client);
 
-            // std::cerr << "[balancer] popping index=" << backend->index
-            //           << " addr=" << backend->address << "\n";
-
             if (backend->alive) {
-                // std::cerr << "backend->alive == true\n";
-
                 success = true;
                 conns_.Push(backend);
             } else {
-                // std::cerr << "backend->alive == FALSE\n\n";
-
                 old_conns_.push_back(backend);
             }
         }
