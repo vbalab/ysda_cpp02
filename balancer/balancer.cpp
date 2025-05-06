@@ -1,4 +1,3 @@
-#include <iostream>
 #include <memory>
 #include <optional>
 #include <system_error>
@@ -95,7 +94,7 @@ void ServeAsProxy(std::shared_ptr<cactus::IConn> client_conn,
 struct BackendConn {
     const cactus::SocketAddress address;
     bool alive;
-    std::atomic<size_t> load = 0;
+    std::atomic<size_t> load;
     const size_t index;
     cactus::ServerGroup group;
 
@@ -113,15 +112,12 @@ struct BackendConn {
 
         load.fetch_add(1);
         group.Spawn([client_conn, server_conn = opt.value(), this] {
-            // std::cerr << "client_conn to server_conn: " << client_conn->RemoteAddress() << " to "
-            //           << server_conn->RemoteAddress() << "\n\n";
             ServeAsProxy(client_conn, server_conn);
 
             load.fetch_sub(1);
+
             client_conn->Close();
             server_conn->Close();
-            // std::cerr << ">> End of ServeAsProxy: " << client_conn->RemoteAddress() << " to"
-            //           << server_conn->RemoteAddress() << "\n\n";
         });
     }
 
@@ -232,11 +228,11 @@ private:
 
 private:
     std::unique_ptr<cactus::IListener> lsn_;
-
-    Heap<std::shared_ptr<BackendConn>, BackendComparator> conns_;
-    std::vector<std::shared_ptr<BackendConn>> old_conns_;
-
     cactus::ServerGroup group_;
+
+    Heap<std::shared_ptr<BackendConn>, BackendComparator> conns_;  // guarded by mutex_
+    std::vector<std::shared_ptr<BackendConn>> old_conns_;          // guarded by mutex_
+
     cactus::Mutex mutex_;
 };
 
