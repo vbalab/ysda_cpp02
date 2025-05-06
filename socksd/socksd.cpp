@@ -159,48 +159,29 @@ std::optional<std::shared_ptr<cactus::IConn>> ConnectToServerOnRequest(
     }
 }
 
-// we - proxy
-void ServeProxyToClient(std::shared_ptr<cactus::IConn> client_conn,
-                        std::shared_ptr<cactus::IConn> server_conn) {
+void ServeProxyFromTo(std::shared_ptr<cactus::IConn> from, std::shared_ptr<cactus::IConn> to) {
     std::vector<std::byte> buf;
     size_t size = 1;
 
     while (size > 0) {
-        cactus::Yield();
+        // cactus::Yield();
 
         buf.resize(1024);
-        size = client_conn->Read(cactus::View(buf));
+        size = from->Read(cactus::View(buf));
         buf.resize(size);
 
-        server_conn->Write(cactus::View(buf));
+        to->Write(cactus::View(buf));
     }
 
-    server_conn->CloseWrite();
-}
-
-void ServeProxyToServer(std::shared_ptr<cactus::IConn> client_conn,
-                        std::shared_ptr<cactus::IConn> server_conn) {
-    std::vector<std::byte> buf;
-    size_t size = 1;
-
-    while (size > 0) {
-        cactus::Yield();
-
-        buf.resize(1024);
-        size = server_conn->Read(cactus::View(buf));
-        buf.resize(size);
-
-        client_conn->Write(cactus::View(buf));
-    }
-
-    client_conn->CloseWrite();
+    to->CloseWrite();
 }
 
 void ServeAsProxy(std::shared_ptr<cactus::IConn> client_conn,
                   std::shared_ptr<cactus::IConn> server_conn) {
     cactus::WaitGroup group;
-    group.Spawn([&] { ServeProxyToClient(client_conn, server_conn); });
-    group.Spawn([&] { ServeProxyToServer(client_conn, server_conn); });
+
+    group.Spawn([&] { ServeProxyFromTo(client_conn, server_conn); });
+    group.Spawn([&] { ServeProxyFromTo(server_conn, client_conn); });
 
     group.Wait();
 }
