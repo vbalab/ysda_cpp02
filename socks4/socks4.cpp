@@ -15,6 +15,9 @@ Sends Request:
 +----+----+---------+-----------------+--------....-----+
   1    1      2             4           variable     1    bytes
 
+1. VN: 0x04 (SOCKS4)
+
+2. CD - Status code: 0x01 (Connect command)
 
 USERID: Null-terminated string
 
@@ -26,13 +29,15 @@ Receives Response:
 +----+----+---------+-------------------+
   1    1      2              4            bytes
 
-1. VN: Usually 0x00 (ignored)
+1. VN: 0x00 (Ignored)
 
-2. CD: Status code
+2. CD - Status code:
 
     - 0x5a = request granted
     - 0x5b = request rejected
     - 0x5c, 0x5d = other errors
+
+3. DSTPORT & DSTIP: usually just mirrored or set to zero
 
 */
 
