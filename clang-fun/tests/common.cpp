@@ -1,5 +1,6 @@
 #include "common.h"
 
+#include <iostream>
 #include <unordered_map>
 #include <string>
 #include <filesystem>
@@ -83,5 +84,20 @@ void CheckDir(const std::filesystem::path& dir, const std::optional<std::filesys
 
     auto result = CheckNames(args.size(), args.data());
     auto expected = ReadExpected(dir / "expected.txt");
+
+    // for (auto [file, statistcs] : expected) {
+    //     if (statistcs.bad_names.size() != result[file].bad_names.size()) {
+    //         std::cout << "diffrents in size in file: " << file << std::endl;
+    //     }
+    //     auto result_bad_names = result[file].bad_names;
+    //     for (auto element : statistcs.bad_names) {
+    //         if (std::find(result_bad_names.begin(), result_bad_names.end(), element) ==
+    //             result_bad_names.end()) {
+    //             std::cout << element.file << " " << element.name << " "
+    //                       << static_cast<int>(element.entity) << " " << element.line << std::endl;
+    //         }
+    //     }
+    // }
+
     CHECK(result == expected);
 }
