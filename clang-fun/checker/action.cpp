@@ -2,7 +2,8 @@
 
 #include <filesystem>
 
-FrontendAction::FrontendAction(AllStatistics& allstats) : allstats_(allstats) {
+FrontendAction::FrontendAction(AllStatistics& allstats, const std::vector<std::string>& dict)
+    : allstats_(allstats), dict_(dict) {
 }
 
 std::unique_ptr<clang::ASTConsumer> FrontendAction::CreateASTConsumer(
@@ -12,12 +13,14 @@ std::unique_ptr<clang::ASTConsumer> FrontendAction::CreateASTConsumer(
     allstats_[filename] = Statistics();
     Statistics& stats = allstats_[filename];
 
-    return std::make_unique<Consumer>(compiler.getASTContext(), stats);
+    return std::make_unique<Consumer>(compiler.getASTContext(), stats, dict_);
 }
 
-FrontendActionFactory::FrontendActionFactory(AllStatistics& allstats) : allstats_(allstats) {
+FrontendActionFactory::FrontendActionFactory(AllStatistics& allstats,
+                                             const std::vector<std::string>& dict)
+    : allstats_(allstats), dict_(dict) {
 }
 
 std::unique_ptr<clang::FrontendAction> FrontendActionFactory::create() {
-    return std::make_unique<FrontendAction>(allstats_);
+    return std::make_unique<FrontendAction>(allstats_, dict_);
 }

@@ -85,19 +85,52 @@ void CheckDir(const std::filesystem::path& dir, const std::optional<std::filesys
     auto result = CheckNames(args.size(), args.data());
     auto expected = ReadExpected(dir / "expected.txt");
 
-    // for (auto [file, statistcs] : expected) {
-    //     if (statistcs.bad_names.size() != result[file].bad_names.size()) {
-    //         std::cout << "diffrents in size in file: " << file << std::endl;
-    //     }
-    //     auto result_bad_names = result[file].bad_names;
-    //     for (auto element : statistcs.bad_names) {
-    //         if (std::find(result_bad_names.begin(), result_bad_names.end(), element) ==
-    //             result_bad_names.end()) {
-    //             std::cout << element.file << " " << element.name << " "
-    //                       << static_cast<int>(element.entity) << " " << element.line << std::endl;
-    //         }
-    //     }
-    // }
+    std::cout << "BAD_NAMES:\n";
+    for (auto [file, exp] : expected) {
+        if (exp.bad_names.size() != result[file].bad_names.size()) {
+            std::cout << "diffrents in size in file: " << file << std::endl;
+        }
+
+        auto bn = result[file].bad_names;
+        for (auto name : exp.bad_names) {
+            if (std::find(bn.begin(), bn.end(), name) == bn.end()) {
+                std::cout << "Not found: " << name.file << " " << name.name << " "
+                          << static_cast<int>(name.entity) << " " << name.line << std::endl;
+            }
+        }
+
+        for (auto name : bn) {
+            if (std::find(exp.bad_names.begin(), exp.bad_names.end(), name) ==
+                exp.bad_names.end()) {
+                std::cout << "Found extra: " << name.file << " " << name.name << " "
+                          << static_cast<int>(name.entity) << " " << name.line << std::endl;
+            }
+        }
+    }
+
+    std::cout << "MISTAKES:\n";
+    for (auto [file, exp] : expected) {
+        if (exp.mistakes.size() != result[file].mistakes.size()) {
+            std::cout << "diffrents in size in file: " << file << std::endl;
+        }
+
+        auto bn = result[file].mistakes;
+        for (auto name : exp.mistakes) {
+            if (std::find(bn.begin(), bn.end(), name) == bn.end()) {
+                std::cout << "Not found: " << name.file << " " << name.name << " "
+                          << name.wrong_word << " " << name.ok_word << " " << name.line
+                          << std::endl;
+            }
+        }
+
+        for (auto name : bn) {
+            if (std::find(exp.mistakes.begin(), exp.mistakes.end(), name) == exp.mistakes.end()) {
+                std::cout << "Found extra: " << name.file << " " << name.name << " "
+                          << name.wrong_word << " " << name.ok_word << " " << name.line
+                          << std::endl;
+            }
+        }
+    }
 
     CHECK(result == expected);
 }
